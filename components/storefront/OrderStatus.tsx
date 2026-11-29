@@ -81,23 +81,26 @@ export function OrderStatus({
 
   // 10-minute (600s) countdown timer
   const ORDER_TIMEOUT_SECONDS = 10 * 60
-  const calculateRemainingSeconds = () => {
-    if (!createdAt) return ORDER_TIMEOUT_SECONDS
-    const createdTime = new Date(createdAt).getTime()
-    const elapsed = Math.floor((Date.now() - createdTime) / 1000)
-    return Math.max(0, ORDER_TIMEOUT_SECONDS - elapsed)
-  }
-
-  const [secondsLeft, setSecondsLeft] = useState<number>(calculateRemainingSeconds())
+  const [secondsLeft, setSecondsLeft] = useState<number>(ORDER_TIMEOUT_SECONDS)
 
   // Countdown tick effect every 1 second
   useEffect(() => {
     if (status !== "pending") return
 
-    if (secondsLeft <= 0) {
-      setStatus("cancelled")
-      return
+    const syncRemaining = () => {
+      if (!createdAt) return ORDER_TIMEOUT_SECONDS
+      const createdTime = new Date(createdAt).getTime()
+      const elapsed = Math.floor((Date.now() - createdTime) / 1000)
+      return Math.max(0, ORDER_TIMEOUT_SECONDS - elapsed)
     }
+
+    const initTimer = setTimeout(() => {
+      const rem = syncRemaining()
+      setSecondsLeft(rem)
+      if (rem <= 0) {
+        setStatus("cancelled")
+      }
+    }, 0)
 
     const timer = setInterval(() => {
       setSecondsLeft((prev) => {
@@ -110,8 +113,11 @@ export function OrderStatus({
       })
     }, 1000)
 
-    return () => clearInterval(timer)
-  }, [status, secondsLeft])
+    return () => {
+      clearTimeout(initTimer)
+      clearInterval(timer)
+    }
+  }, [status, createdAt, ORDER_TIMEOUT_SECONDS])
 
   const formatCountdown = (totalSec: number) => {
     const mins = Math.floor(totalSec / 60)
@@ -395,9 +401,27 @@ export function OrderStatus({
                         {item.buffFulfillment.errorMessage || 'Lệnh nạp đang được hỗ trợ viên kiểm tra lại.'}
                       </p>
                     ) : item.buffFulfillment?.usedMethod === 'manual_queue' ? (
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        ✓ Đã nhận thanh toán! Thông tin <strong className="text-foreground">Mã mời &amp; Số lượng Token</strong> đã được gửi thông báo tới Admin để tiến hành nạp cho bạn ngay.
-                      </p>
+                      <div className="space-y-2.5">
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          ✓ Đã nhận thanh toán! Thông tin <strong className="text-foreground">Mã mời &amp; Số lượng Token</strong> đã được gửi thông báo tới Admin để tiến hành nạp cho bạn ngay.
+                        </p>
+                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200/95 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <p className="leading-relaxed">
+                            ⏳ Hệ thống đã tiếp nhận đơn Buff vào hàng chờ (thời gian xử lý dự kiến <strong className="text-amber-100">5–10 phút</strong>). Nếu quá 10 phút tài khoản vẫn chưa cộng Token, bạn vui lòng <strong className="text-amber-100">liên hệ Admin</strong> để được kiểm tra trực tiếp.
+                          </p>
+                          <a
+                            href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(
+                              `Chào Admin, mình cần kiểm tra đơn Buff #${orderCode} (${item.tokenAmountB || item.buffFulfillment?.tokenAmountB || ""}B - Mã mời: ${item.inviteCode || item.buffFulfillment?.inviteCode || ""})`
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-[11px] whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
+                          >
+                            <MessageCircle className="size-3.5" />
+                            <span>Liên hệ Admin</span>
+                          </a>
+                        </div>
+                      </div>
                     ) : (
                       <p className="text-xs text-muted-foreground leading-relaxed">
                         ⚡ Hệ thống đang tự động nạp token vào tài khoản Muse AI của bạn theo mã mời đã cung cấp. Vui lòng giữ nguyên trang hoặc kiểm tra lại sau ít phút.
