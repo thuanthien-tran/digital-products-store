@@ -134,10 +134,16 @@ export async function fulfillOrder(
       item.variant?.sourceProduct?.provider === 'shopxoainon' ||
       item.variant?.sourceProduct?.provider === 'xoainon' ||
       Boolean(item.variant?.connection?.baseUrl?.toLowerCase().includes('shopxoainon'))
+    const isAccgiare =
+      item.variant?.provider === 'accgiare' ||
+      item.variant?.connection?.provider === 'accgiare' ||
+      item.variant?.sourceProduct?.provider === 'accgiare' ||
+      Boolean(item.variant?.connection?.baseUrl?.toLowerCase().includes('accgiare.id.vn'))
     const isFatcat = item.variant?.provider === 'fatcat' || item.product.deliveryType === 'fatcat'
     const isDino =
       !isHaiVan &&
       !isShopXoaiNon &&
+      !isAccgiare &&
       (item.variant?.provider === 'dino' ||
         item.variant?.connection?.provider === 'dino' ||
         item.variant?.sourceProduct?.provider === 'dino')
@@ -198,32 +204,72 @@ export async function fulfillOrder(
       }
 
       try {
-        const { notifyAdminNewBuffOrder } = await import('./buff-notify')
+        const {
+          notifyAdminNewBuffOrder,
+          notifyTelegramAutoBuffStatus,
+        } = await import('./buff-notify')
+        const { getBuffStatsForDate, getVietnamDateKey } = await import('./buff-stats')
         const { buyShopToolBuff, getShopToolActiveConnection } = await import('./shoptool')
+        const {
+          ACCGIARE_BUFF_VARIANT_ID,
+          ACCGIARE_BUFF_WHOLESALE_PER_B,
+          createAccgiareOrder,
+          getAccgiareActiveConnection,
+        } = await import('./accgiare-affiliate')
         const { decryptSecret } = await import('./crypto')
 
-        // Manual queue mode when ordered via /buff-muse ([BUFF_ADMIN_NOTIFY] or no provider connection)
+        // Manual queue only if explicitly marked [BUFF_ADMIN_NOTIFY] or variant.provider === 'manual'
         const forceManualQueue = Boolean(
           (order.note && order.note.includes('[BUFF_ADMIN_NOTIFY]')) ||
-          (!item.connectionId && item.variant?.provider !== 'shoptool')
+          item.variant?.provider === 'manual'
         )
 
-        let shopToolConfig = null
-        if (!forceManualQueue) {
-          if (item.variant?.connection?.isEnabled && item.variant.connection.apiKeyEncrypted) {
-            try {
-              shopToolConfig = {
-                baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
-                apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
-              }
-            } catch {}
-          }
+        let shopToolConfig: { baseUrl: string; apiKey: string } | null = null
+        let accgiareBuffConfig: { baseUrl: string; apiKey: string } | null = null
 
-          if (!shopToolConfig && item.variant?.provider === 'shoptool') {
-            const activeConn = await getShopToolActiveConnection()
-            shopToolConfig = activeConn.config
+        if (!forceManualQueue) {
+          const isExplicitShopTool =
+            item.variant?.provider === 'shoptool' ||
+            item.variant?.provider === 'shoptoolgiare' ||
+            item.variant?.connection?.provider === 'shoptool' ||
+            item.variant?.connection?.provider === 'shoptoolgiare'
+
+          if (isExplicitShopTool) {
+            if (item.variant?.connection?.isEnabled && item.variant.connection.apiKeyEncrypted) {
+              try {
+                shopToolConfig = {
+                  baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
+                  apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
+                }
+              } catch {}
+            }
+            if (!shopToolConfig) {
+              const activeConn = await getShopToolActiveConnection()
+              shopToolConfig = activeConn.config
+            }
+          } else {
+            // Prefer AccGiaRe Affiliate API for Buff Token Auto
+            if (
+              item.variant?.connection?.isEnabled &&
+              item.variant.connection.apiKeyEncrypted &&
+              (item.variant.connection.provider === 'accgiare' ||
+                item.variant.connection.baseUrl?.toLowerCase().includes('accgiare.id.vn'))
+            ) {
+              try {
+                accgiareBuffConfig = {
+                  baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
+                  apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
+                }
+              } catch {}
+            }
+            if (!accgiareBuffConfig) {
+              const activeAccgiare = await getAccgiareActiveConnection()
+              accgiareBuffConfig = activeAccgiare.config
+            }
           }
         }
+
+        const hasAutoProvider = Boolean(accgiareBuffConfig || shopToolConfig)
 
         // Atomic claim lock: guarantees at most ONE caller ever processes/notifies this buff item
         const partnerRef = `${order.code}-${item.id}`
@@ -236,8 +282,8 @@ export async function fulfillOrder(
                 orderId: order.id,
                 inviteCode,
                 tokenAmountB,
-                status: shopToolConfig ? 'submitting' : 'pending',
-                usedMethod: shopToolConfig ? null : 'manual_queue',
+                status: hasAutoProvider ? 'submitting' : 'pending',
+                usedMethod: accgiareBuffConfig ? 'accgiare_auto' : shopToolConfig ? null : 'manual_queue',
                 partnerRef,
               },
             })
@@ -248,7 +294,7 @@ export async function fulfillOrder(
             }
             throw createErr
           }
-        } else if (shopToolConfig) {
+        } else if (hasAutoProvider) {
           const claimed = await db.buffFulfillment.updateMany({
             where: {
               id: buffRec.id,
@@ -278,8 +324,8 @@ export async function fulfillOrder(
           continue
         }
 
-        if (!shopToolConfig) {
-          // Manual Admin Buff Flow: mark order paid, await Telegram/Admin notification immediately
+        if (!hasAutoProvider) {
+          // Manual Admin Buff Fallback (when explicitly set to manual or no API Key configured)
           totalDelivered += item.quantity
           await updateOrderNote(
             db,
@@ -300,46 +346,171 @@ export async function fulfillOrder(
           continue
         }
 
-        // ShopTool API Flow (if explicitly linked to a ShopTool variant)
-        const buffRes = await buyShopToolBuff(shopToolConfig, {
-          invite_code: inviteCode,
-          quantity: tokenAmountB,
-          mode: 'auto',
-        })
+        if (accgiareBuffConfig) {
+          // AccGiaRe Auto-Buff Flow
+          const buffRes = await createAccgiareOrder(accgiareBuffConfig, {
+            variantId: ACCGIARE_BUFF_VARIANT_ID,
+            quantity: tokenAmountB,
+            clientOrderId: partnerRef,
+            customerEmail: order.email,
+            inviteCode,
+            note: `Buff ${tokenAmountB}B - Invite: ${inviteCode}`,
+          })
 
-        if (buffRes.success) {
-          await db.buffFulfillment.update({
-            where: { id: buffRec.id },
-            data: {
-              status: 'processing',
-              providerOrderCode: buffRes.order_code,
-              usedMethod: buffRes.used_method,
-              lastCheckedAt: new Date(),
-            },
-          })
-          totalDelivered += item.quantity
-          await updateOrderNote(
-            db,
-            orderId,
-            order.note,
-            `[ShopTool - Buff ${tokenAmountB}B]: Đã gửi lệnh buff thành công (Mã đơn: ${buffRes.order_code}) · Mã mời: ${inviteCode} (${buffRes.used_method === 'credit' ? 'Credit 0đ' : 'Ví VND'}). Tiến trình đang chạy tự động.`
-          )
-        } else {
-          const isInsuff = buffRes.isInsufficientBalance || buffRes.isInsufficientCredits
-          await db.buffFulfillment.update({
-            where: { id: buffRec.id },
-            data: {
+          if (buffRes.success) {
+            const remoteStatus = (buffRes.status || '').toLowerCase()
+            const isImmediateDone =
+              remoteStatus === 'delivered' ||
+              remoteStatus === 'completed' ||
+              remoteStatus === 'succeeded' ||
+              remoteStatus === 'done'
+            const remoteOrderId = buffRes.orderId || (buffRes.orderNumber ? String(buffRes.orderNumber) : '')
+            const displaySourceCode = buffRes.orderNumber ? String(buffRes.orderNumber) : remoteOrderId
+            const providerCostVnd = buffRes.totalCostVnd ?? tokenAmountB * ACCGIARE_BUFF_WHOLESALE_PER_B
+
+            await db.buffFulfillment.update({
+              where: { id: buffRec.id },
+              data: {
+                status: isImmediateDone ? 'succeeded' : 'processing',
+                providerOrderCode: remoteOrderId || null,
+                usedMethod: 'accgiare_auto',
+                completedB: isImmediateDone ? (buffRes.completedB ?? tokenAmountB) : (buffRes.completedB ?? 0),
+                lastCheckedAt: new Date(),
+              },
+            })
+            totalDelivered += item.quantity
+
+            await updateOrderNote(
+              db,
+              orderId,
+              order.note,
+              `[AccGiaRe Auto-Buff ${tokenAmountB}B]: Đã đẩy lệnh #${displaySourceCode || 'API'} · Mã mời: ${inviteCode} · Chi ví: ${providerCostVnd.toLocaleString('vi-VN')}đ.`
+            )
+
+            const stats = isImmediateDone
+              ? await getBuffStatsForDate(getVietnamDateKey()).catch(() => undefined)
+              : undefined
+
+            await notifyTelegramAutoBuffStatus({
+              orderId: order.id,
+              orderCode: order.code,
+              email: order.email,
+              totalCents: order.totalCents,
+              inviteCode,
+              tokenAmountB,
+              providerOrderCode: displaySourceCode || null,
+              providerCostVnd,
+              remainingWalletVnd: buffRes.remainingWalletBalanceVnd ?? null,
+              providerLabel: 'AccGiaRe API',
+              status: isImmediateDone ? 'succeeded' : 'processing',
+              stats,
+            }).catch((err) => {
+              console.error('[AutoBuff Telegram Notify Error]:', err)
+            })
+          } else {
+            const errMsg = buffRes.isInsufficientBalance
+              ? `Ví CTV AccGiaRe không đủ số dư (${buffRes.error || 'Thiếu tiền'})`
+              : buffRes.error || 'Lỗi gửi lệnh buff sang AccGiaRe API'
+
+            await db.buffFulfillment.update({
+              where: { id: buffRec.id },
+              data: {
+                status: 'failed',
+                usedMethod: 'accgiare_auto',
+                errorMessage: errMsg,
+                lastCheckedAt: new Date(),
+              },
+            })
+            totalDelivered += item.quantity
+            await updateOrderNote(
+              db,
+              orderId,
+              order.note,
+              `[NGOẠI LỆ AUTO-BUFF ACCGIARE - ${tokenAmountB}B]: ${errMsg} · Mã mời: ${inviteCode}`
+            )
+            await notifyTelegramAutoBuffStatus({
+              orderId: order.id,
+              orderCode: order.code,
+              email: order.email,
+              totalCents: order.totalCents,
+              inviteCode,
+              tokenAmountB,
+              providerLabel: 'AccGiaRe API',
               status: 'failed',
-              errorMessage: buffRes.error || 'Lỗi gửi lệnh buff sang đại lý',
-              lastCheckedAt: new Date(),
-            },
+              errorMessage: errMsg,
+            }).catch((err) => {
+              console.error('[AutoBuff Telegram Failed Notify Error]:', err)
+            })
+          }
+          continue
+        }
+
+        // ShopTool API Flow (if explicitly linked to a ShopTool variant)
+        if (shopToolConfig) {
+          const buffRes = await buyShopToolBuff(shopToolConfig, {
+            invite_code: inviteCode,
+            quantity: tokenAmountB,
+            mode: 'auto',
           })
-          await updateOrderNote(
-            db,
-            orderId,
-            order.note,
-            `[NGOẠI LỆ NGUỒN HÀNG SHOPTOOL - Buff ${tokenAmountB}B]: ${isInsuff ? 'Ví hoặc Credit không đủ để buff' : buffRes.error || 'Lỗi gửi lệnh'} · Mã mời: ${inviteCode}`
-          )
+
+          if (buffRes.success) {
+            await db.buffFulfillment.update({
+              where: { id: buffRec.id },
+              data: {
+                status: 'processing',
+                providerOrderCode: buffRes.order_code,
+                usedMethod: buffRes.used_method,
+                lastCheckedAt: new Date(),
+              },
+            })
+            totalDelivered += item.quantity
+            await updateOrderNote(
+              db,
+              orderId,
+              order.note,
+              `[ShopTool - Buff ${tokenAmountB}B]: Đã gửi lệnh buff thành công (Mã đơn: ${buffRes.order_code}) · Mã mời: ${inviteCode} (${buffRes.used_method === 'credit' ? 'Credit 0đ' : 'Ví VND'}). Tiến trình đang chạy tự động.`
+            )
+            await notifyTelegramAutoBuffStatus({
+              orderId: order.id,
+              orderCode: order.code,
+              email: order.email,
+              totalCents: order.totalCents,
+              inviteCode,
+              tokenAmountB,
+              providerOrderCode: buffRes.order_code || null,
+              providerLabel: 'ShopTool API',
+              status: 'processing',
+            }).catch(() => {})
+          } else {
+            const isInsuff = buffRes.isInsufficientBalance || buffRes.isInsufficientCredits
+            const errMsg = isInsuff ? 'Ví hoặc Credit ShopTool không đủ để buff' : buffRes.error || 'Lỗi gửi lệnh'
+            await db.buffFulfillment.update({
+              where: { id: buffRec.id },
+              data: {
+                status: 'failed',
+                errorMessage: errMsg,
+                lastCheckedAt: new Date(),
+              },
+            })
+            totalDelivered += item.quantity
+            await updateOrderNote(
+              db,
+              orderId,
+              order.note,
+              `[NGOẠI LỆ NGUỒN HÀNG SHOPTOOL - Buff ${tokenAmountB}B]: ${errMsg} · Mã mời: ${inviteCode}`
+            )
+            await notifyTelegramAutoBuffStatus({
+              orderId: order.id,
+              orderCode: order.code,
+              email: order.email,
+              totalCents: order.totalCents,
+              inviteCode,
+              tokenAmountB,
+              providerLabel: 'ShopTool API',
+              status: 'failed',
+              errorMessage: errMsg,
+            }).catch(() => {})
+          }
         }
       } catch (buffErr) {
         const msg = buffErr instanceof Error ? buffErr.message : 'Buff API Exception'
@@ -348,7 +519,7 @@ export async function fulfillOrder(
       continue
     }
 
-    const isSerialDelivery = item.product.deliveryType === 'serials' || isFatcat || isDino || isShopTool || isHaiVan || isShopXoaiNon
+    const isSerialDelivery = item.product.deliveryType === 'serials' || isFatcat || isDino || isShopTool || isHaiVan || isShopXoaiNon || isAccgiare
     const alreadyDelivered = item.serials.length
     const needed = isSerialDelivery ? Math.max(0, item.quantity - alreadyDelivered) : 0
 
@@ -895,6 +1066,131 @@ export async function fulfillOrder(
         } else {
           totalDelivered += alreadyDelivered + localDelivered
         }
+      } else if (isAccgiare && remainingNeeded > 0) {
+        // 7. AccGiaRe Affiliate API v1 live purchase / polling
+        const accgiareVariantId = item.variant?.sourceProduct?.externalId || ''
+
+        if (accgiareVariantId) {
+          try {
+            const {
+              createAccgiareOrder,
+              getAccgiareActiveConnection,
+              getAccgiareOrderStatus,
+            } = await import('./accgiare-affiliate')
+            const { decryptSecret } = await import('./crypto')
+
+            let accgiareConfig = null
+            if (item.variant?.connection?.isEnabled && item.variant.connection.apiKeyEncrypted) {
+              try {
+                accgiareConfig = {
+                  baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
+                  apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
+                }
+              } catch {
+                // fallback to active connection
+              }
+            }
+
+            if (!accgiareConfig) {
+              const activeConn = await getAccgiareActiveConnection()
+              accgiareConfig = activeConn.config
+            }
+
+            if (!accgiareConfig) {
+              await updateOrderNote(
+                db,
+                orderId,
+                order.note,
+                '[Kênh AccGiaRe Affiliate chưa kết nối]: Chưa tìm thấy API Key hợp lệ.'
+              )
+              totalDelivered += alreadyDelivered + localDelivered
+              continue
+            }
+
+            // Idempotency: check if this order item was already submitted to AccGiaRe
+            const existingTagRegex = new RegExp(`\\[ACCGIARE_ORDER:${item.id}:([^|\\]]+)`)
+            const tagMatch = (order.note || '').match(existingTagRegex)
+            const existingRemoteOrderId = tagMatch?.[1]?.trim() || ''
+
+            const apiRes = existingRemoteOrderId
+              ? await getAccgiareOrderStatus(accgiareConfig, existingRemoteOrderId)
+              : await createAccgiareOrder(accgiareConfig, {
+                  variantId: accgiareVariantId,
+                  quantity: remainingNeeded,
+                  clientOrderId: `${order.code}-${item.id}`,
+                  customerEmail: order.email,
+                })
+
+            if (apiRes.success) {
+              const remoteOrderId = apiRes.orderId || existingRemoteOrderId || 'N/A'
+              const remoteNum = apiRes.orderNumber ?? remoteOrderId
+              if (!existingRemoteOrderId) {
+                await updateOrderNote(
+                  db,
+                  orderId,
+                  order.note,
+                  `[ACCGIARE_ORDER:${item.id}:${remoteOrderId}|#${remoteNum}]`
+                )
+              }
+
+              const deliverables = apiRes.deliverables || []
+              if (deliverables.length > 0) {
+                for (const cred of deliverables) {
+                  await db.serial.create({
+                    data: {
+                      variantId: item.variantId,
+                      orderItemId: item.id,
+                      content: cred,
+                      status: 'sold',
+                    },
+                  })
+                }
+                totalDelivered += alreadyDelivered + localDelivered + remainingNeeded
+              } else if (apiRes.status === 'delivered' || apiRes.status === 'completed') {
+                await db.serial.create({
+                  data: {
+                    variantId: item.variantId,
+                    orderItemId: item.id,
+                    content: `Đơn #${remoteNum} đã hoàn tất kích hoạt cho Gmail ${order.email}.`,
+                    status: 'sold',
+                  },
+                })
+                totalDelivered += alreadyDelivered + localDelivered + remainingNeeded
+              } else {
+                // Service order queued / awaiting Gmail OTP on AccGiaRe
+                if (!existingRemoteOrderId) {
+                  try {
+                    await db.adminNotification.create({
+                      data: {
+                        connectionId: item.connectionId || item.variant?.connectionId || null,
+                        type: 'stock_status',
+                        title: `Đơn Muse VIP #${order.code} chờ xử lý OTP`,
+                        message: `Khách ${order.email} vừa thanh toán ${item.variantName}. Đơn nguồn #${remoteNum} (${remoteOrderId}) đang chờ xác thực OTP/hoàn tất.`,
+                        link: '/admin/orders',
+                      },
+                    })
+                  } catch {
+                    // non-fatal notification error
+                  }
+                }
+                totalDelivered += alreadyDelivered + localDelivered
+              }
+            } else {
+              const noteMsg = apiRes.isInsufficientBalance
+                ? `[NGOẠI LỆ VÍ ACCGIARE]: Số dư ví CTV không đủ (${apiRes.error}). Vui lòng nạp thêm vào accgiare.id.vn và bấm Giao Lại đơn.`
+                : `[NGOẠI LỆ NGUỒN ACCGIARE]: API báo lỗi "${apiRes.error || 'Đặt hàng thất bại'}".`
+
+              await updateOrderNote(db, orderId, order.note, noteMsg)
+              totalDelivered += alreadyDelivered + localDelivered
+            }
+          } catch (accgiareErr) {
+            const msg = accgiareErr instanceof Error ? accgiareErr.message : 'AccGiaRe API Exception'
+            console.error('[Fulfillment AccGiaRe Exception]', msg)
+            totalDelivered += alreadyDelivered + localDelivered
+          }
+        } else {
+          totalDelivered += alreadyDelivered + localDelivered
+        }
       } else {
         totalDelivered += alreadyDelivered + localDelivered
       }
@@ -982,7 +1278,8 @@ export async function releaseOrderSerials(
 }
 
 /**
- * Tra cứu và đồng bộ tiến độ nạp Token Muse AI từ đại lý ShopTool Giá Rẻ
+ * Tra cứu và đồng bộ tiến độ nạp Token Muse AI từ API nguồn (AccGiaRe Affiliate hoặc ShopTool)
+ * và tự động gửi thông báo trạng thái về Telegram khi hoàn tất hoặc lỗi.
  */
 export async function syncBuffFulfillmentsForOrder(orderId: string): Promise<void> {
   try {
@@ -991,55 +1288,191 @@ export async function syncBuffFulfillmentsForOrder(orderId: string): Promise<voi
         orderId,
         status: { in: ['submitting', 'processing'] },
       },
+      include: {
+        orderItem: {
+          include: {
+            order: {
+              select: {
+                id: true,
+                code: true,
+                email: true,
+                totalCents: true,
+              },
+            },
+          },
+        },
+      },
     })
     if (buffItems.length === 0) return
 
-    const shopToolItems = buffItems.filter((it) => it.usedMethod !== 'manual_queue')
-    if (shopToolItems.length === 0) return
+    const autoItems = buffItems.filter((it) => it.usedMethod !== 'manual_queue')
+    if (autoItems.length === 0) return
 
-    const { getShopToolActiveConnection, getShopToolBuffStatus } = await import('./shoptool')
-    const { config: shopToolConfig } = await getShopToolActiveConnection()
-    if (!shopToolConfig) return
+    const { notifyTelegramAutoBuffStatus } = await import('./buff-notify')
+    const { getBuffStatsForDate, getVietnamDateKey } = await import('./buff-stats')
 
-    for (const item of shopToolItems) {
-      if (!item.providerOrderCode) continue
+    const accgiareItems = autoItems.filter((it) => it.usedMethod === 'accgiare_auto')
+    const shopToolItems = autoItems.filter((it) => it.usedMethod !== 'accgiare_auto')
 
-      try {
-        const res = await getShopToolBuffStatus(shopToolConfig, item.providerOrderCode)
-        if (res.success && res.data) {
-          const st = String(res.data.status || res.data.order?.status || '').toLowerCase()
-          const completedAmount = Number(res.data.completed_quantity ?? res.data.completed ?? item.tokenAmountB)
+    if (accgiareItems.length > 0) {
+      const { getAccgiareActiveConnection, getAccgiareOrderStatus } = await import('./accgiare-affiliate')
+      const { config: accgiareConfig } = await getAccgiareActiveConnection()
 
-          if (st === 'completed' || st === 'success' || st === 'done') {
-            await prisma.buffFulfillment.update({
-              where: { id: item.id },
-              data: {
-                status: 'succeeded',
-                completedB: completedAmount || item.tokenAmountB,
-                lastCheckedAt: new Date(),
-              },
-            })
-          } else if (st === 'failed' || st === 'cancelled' || st === 'canceled') {
-            await prisma.buffFulfillment.update({
-              where: { id: item.id },
-              data: {
-                status: 'failed',
-                errorMessage: res.data.error || res.data.message || 'Đại lý báo thất bại',
-                lastCheckedAt: new Date(),
-              },
-            })
-          } else {
-            await prisma.buffFulfillment.update({
-              where: { id: item.id },
-              data: {
-                completedB: completedAmount || item.completedB,
-                lastCheckedAt: new Date(),
-              },
-            })
+      if (accgiareConfig) {
+        for (const item of accgiareItems) {
+          if (!item.providerOrderCode) continue
+          try {
+            const res = await getAccgiareOrderStatus(accgiareConfig, item.providerOrderCode)
+            if (!res.success) continue
+
+            const st = String(res.status || '').toLowerCase()
+            const completedAmount = res.completedB ?? item.completedB ?? 0
+            const ord = item.orderItem?.order
+
+            if (st === 'delivered' || st === 'completed' || st === 'succeeded' || st === 'done') {
+              await prisma.buffFulfillment.update({
+                where: { id: item.id },
+                data: {
+                  status: 'succeeded',
+                  completedB: res.completedB ?? item.tokenAmountB,
+                  lastCheckedAt: new Date(),
+                },
+              })
+
+              if (ord) {
+                const stats = await getBuffStatsForDate(getVietnamDateKey()).catch(() => undefined)
+                await notifyTelegramAutoBuffStatus({
+                  orderId: ord.id,
+                  orderCode: ord.code,
+                  email: ord.email,
+                  totalCents: ord.totalCents,
+                  inviteCode: item.inviteCode,
+                  tokenAmountB: item.tokenAmountB,
+                  providerOrderCode: res.orderNumber ? String(res.orderNumber) : item.providerOrderCode,
+                  providerLabel: 'AccGiaRe API',
+                  status: 'succeeded',
+                  stats,
+                }).catch(() => {})
+              }
+            } else if (st === 'failed' || st === 'cancelled' || st === 'canceled' || st === 'refunded') {
+              const errMsg = res.error || `API nguồn báo trạng thái: ${st}`
+              await prisma.buffFulfillment.update({
+                where: { id: item.id },
+                data: {
+                  status: 'failed',
+                  errorMessage: errMsg,
+                  lastCheckedAt: new Date(),
+                },
+              })
+
+              if (ord) {
+                await notifyTelegramAutoBuffStatus({
+                  orderId: ord.id,
+                  orderCode: ord.code,
+                  email: ord.email,
+                  totalCents: ord.totalCents,
+                  inviteCode: item.inviteCode,
+                  tokenAmountB: item.tokenAmountB,
+                  providerOrderCode: item.providerOrderCode,
+                  providerLabel: 'AccGiaRe API',
+                  status: 'failed',
+                  errorMessage: errMsg,
+                }).catch(() => {})
+              }
+            } else if (completedAmount !== item.completedB) {
+              await prisma.buffFulfillment.update({
+                where: { id: item.id },
+                data: {
+                  completedB: completedAmount,
+                  lastCheckedAt: new Date(),
+                },
+              })
+            }
+          } catch (err) {
+            console.error('[syncBuffFulfillmentsForOrder AccGiaRe Exception]', err)
           }
         }
-      } catch (err) {
-        console.error('[syncBuffFulfillmentsForOrder Exception]', err)
+      }
+    }
+
+    if (shopToolItems.length > 0) {
+      const { getShopToolActiveConnection, getShopToolBuffStatus } = await import('./shoptool')
+      const { config: shopToolConfig } = await getShopToolActiveConnection()
+      if (!shopToolConfig) return
+
+      for (const item of shopToolItems) {
+        if (!item.providerOrderCode) continue
+
+        try {
+          const res = await getShopToolBuffStatus(shopToolConfig, item.providerOrderCode)
+          if (res.success && res.data) {
+            const st = String(res.data.status || res.data.order?.status || '').toLowerCase()
+            const completedAmount = Number(res.data.completed_quantity ?? res.data.completed ?? item.tokenAmountB)
+            const ord = item.orderItem?.order
+
+            if (st === 'completed' || st === 'success' || st === 'done') {
+              await prisma.buffFulfillment.update({
+                where: { id: item.id },
+                data: {
+                  status: 'succeeded',
+                  completedB: completedAmount || item.tokenAmountB,
+                  lastCheckedAt: new Date(),
+                },
+              })
+
+              if (ord) {
+                const stats = await getBuffStatsForDate(getVietnamDateKey()).catch(() => undefined)
+                await notifyTelegramAutoBuffStatus({
+                  orderId: ord.id,
+                  orderCode: ord.code,
+                  email: ord.email,
+                  totalCents: ord.totalCents,
+                  inviteCode: item.inviteCode,
+                  tokenAmountB: item.tokenAmountB,
+                  providerOrderCode: item.providerOrderCode,
+                  providerLabel: 'ShopTool API',
+                  status: 'succeeded',
+                  stats,
+                }).catch(() => {})
+              }
+            } else if (st === 'failed' || st === 'cancelled' || st === 'canceled') {
+              const errMsg = res.data.error || res.data.message || 'Đại lý báo thất bại'
+              await prisma.buffFulfillment.update({
+                where: { id: item.id },
+                data: {
+                  status: 'failed',
+                  errorMessage: errMsg,
+                  lastCheckedAt: new Date(),
+                },
+              })
+
+              if (ord) {
+                await notifyTelegramAutoBuffStatus({
+                  orderId: ord.id,
+                  orderCode: ord.code,
+                  email: ord.email,
+                  totalCents: ord.totalCents,
+                  inviteCode: item.inviteCode,
+                  tokenAmountB: item.tokenAmountB,
+                  providerOrderCode: item.providerOrderCode,
+                  providerLabel: 'ShopTool API',
+                  status: 'failed',
+                  errorMessage: errMsg,
+                }).catch(() => {})
+              }
+            } else {
+              await prisma.buffFulfillment.update({
+                where: { id: item.id },
+                data: {
+                  completedB: completedAmount || item.completedB,
+                  lastCheckedAt: new Date(),
+                },
+              })
+            }
+          }
+        } catch (err) {
+          console.error('[syncBuffFulfillmentsForOrder Exception]', err)
+        }
       }
     }
   } catch (err) {

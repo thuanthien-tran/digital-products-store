@@ -1314,6 +1314,99 @@ const shopXoaiNonAdapter: ProviderAdapter = {
   },
 }
 
+/**
+ * 7. AccGiaRe Affiliate (API v1) Adapter
+ * Chuẩn API https://accgiare.id.vn/api/v1/affiliate
+ */
+const accgiareAdapter: ProviderAdapter = {
+  id: 'accgiare',
+  name: 'AccGiaRe Affiliate (API v1)',
+
+  validateHost(url: string): { valid: boolean; error?: string } {
+    return validateGeneralHttpsHost(url)
+  },
+
+  async testConnection(config: ProviderConnectionConfig): Promise<TestConnectionResult> {
+    const hostCheck = this.validateHost(config.baseUrl)
+    if (!hostCheck.valid) return { ok: false, error: hostCheck.error }
+    if (!config.apiKey) return { ok: false, error: 'Chưa cấu hình API Key' }
+
+    try {
+      const { getAccgiareWallet } = await import('../accgiare-affiliate')
+      const res = await getAccgiareWallet({
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        timeoutMs: config.timeoutMs || 8000,
+      })
+
+      if (!res.success || !res.wallet) {
+        return { ok: false, error: res.error || 'Kiểm tra kết nối AccGiaRe thất bại' }
+      }
+
+      return {
+        ok: true,
+        balanceVnd: res.wallet.availableBalanceVnd,
+        balanceUsdt: 0,
+        balanceStatus: 'supported',
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lỗi kết nối AccGiaRe'
+      return { ok: false, error: msg }
+    }
+  },
+
+  async fetchCatalog(config: ProviderConnectionConfig): Promise<FetchCatalogResult> {
+    const hostCheck = this.validateHost(config.baseUrl)
+    if (!hostCheck.valid) return { ok: false, error: hostCheck.error }
+    if (!config.apiKey) return { ok: false, error: 'Chưa cấu hình API Key' }
+
+    try {
+      const { getAccgiareProducts } = await import('../accgiare-affiliate')
+      const res = await getAccgiareProducts({
+        baseUrl: config.baseUrl,
+        apiKey: config.apiKey,
+        timeoutMs: config.timeoutMs || 10000,
+      })
+
+      if (!res.success || !res.products) {
+        return { ok: false, error: res.error || 'Lỗi lấy danh mục từ AccGiaRe' }
+      }
+
+      const products: SourceProductDTO[] = []
+      for (const prod of res.products) {
+        if (!prod || !Array.isArray(prod.variants) || prod.variants.length === 0) continue
+        for (const v of prod.variants) {
+          const extId = String(v.variantId || prod.productId).trim()
+          const name = v.name?.trim() || prod.name?.trim() || extId
+          const desc = prod.description?.trim() || ''
+          const priceVnd =
+            typeof v.wholesalePriceVnd === 'number' ? Math.max(0, Math.round(v.wholesalePriceVnd)) : 0
+          const regularPrice =
+            typeof v.retailPriceVnd === 'number' ? Math.max(0, Math.round(v.retailPriceVnd)) : null
+          const stock = prod.affiliateEnabled ? 99 : 0
+
+          products.push({
+            externalId: extId,
+            sourceName: `${prod.name} - ${name}`,
+            sourceDescription: desc,
+            sourcePrice: priceVnd,
+            sourceRegularPrice: regularPrice,
+            saleQty: null,
+            sourceStock: stock,
+            maxQuantity: v.maxQuantity ?? null,
+            rawJson: JSON.stringify({ ...prod, variant: v }),
+          })
+        }
+      }
+
+      return { ok: true, products }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lỗi đồng bộ danh mục AccGiaRe'
+      return { ok: false, error: msg }
+    }
+  },
+}
+
 const adapters: Record<string, ProviderAdapter> = {
   fatcat: fatcatAdapter,
   dino: dinoAdapter,
@@ -1323,6 +1416,7 @@ const adapters: Record<string, ProviderAdapter> = {
   shopbot: haivanAdapter,
   shopxoainon: shopXoaiNonAdapter,
   xoainon: shopXoaiNonAdapter,
+  accgiare: accgiareAdapter,
   custom: customAdapter,
 }
 
@@ -1338,6 +1432,7 @@ export function normalizeProviderBaseUrl(urlStr: string): string {
 
 export function resolveEffectiveProvider(providerType: string, baseUrl?: string): string {
   const lowerUrl = (baseUrl || '').toLowerCase()
+  if (lowerUrl.includes('accgiare.id.vn')) return 'accgiare'
   if (lowerUrl.includes('shopxoainon')) return 'shopxoainon'
   if (lowerUrl.includes('haivankhosi')) return 'haivan'
   if (lowerUrl.includes('shoptoolgiare')) return 'shoptool'

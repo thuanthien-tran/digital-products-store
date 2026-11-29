@@ -234,7 +234,6 @@ export function BuffMuseClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           inviteCode: inviteCode.trim().toUpperCase(),
-          buffMode: "manual",
           customTokenAmountB: effectiveB,
           idempotencyKey,
           consentAccepted: true,
@@ -256,7 +255,7 @@ export function BuffMuseClient({
 
       toast({
         title: "Đã tạo bảng thanh toán",
-        description: "Quét mã VietQR để shop nhận thông báo và bắt đầu buff ngay.",
+        description: "Quét mã VietQR để hệ thống tự động kích hoạt Buff Token ngay.",
       })
       router.push(`/order/${data.id}`)
     } catch {

@@ -6,7 +6,10 @@ import {
   registerTelegramCommandsAndWebhook,
   saveTelegramConfig,
 } from "@/lib/telegram-config"
-import { sendTelegramBuffOrderMessage } from "@/lib/buff-notify"
+import {
+  notifyTelegramAutoBuffStatus,
+  sendTelegramBuffOrderMessage,
+} from "@/lib/buff-notify"
 
 export const dynamic = "force-dynamic"
 
@@ -105,17 +108,32 @@ async function dispatchPendingBuffAlerts(
   let sentCount = 0
   for (const bf of targets) {
     const ord = bf.orderItem!.order!
-    const r = await sendTelegramBuffOrderMessage(botToken, chatId, {
-      orderId: ord.id,
-      orderCode: ord.code,
-      email: ord.email,
-      totalCents: ord.totalCents,
-      inviteCode: bf.inviteCode,
-      tokenAmountB: bf.tokenAmountB,
-    })
-    if (r.ok) {
+    if (bf.usedMethod === "manual_queue" || !bf.usedMethod) {
+      const r = await sendTelegramBuffOrderMessage(botToken, chatId, {
+        orderId: ord.id,
+        orderCode: ord.code,
+        email: ord.email,
+        totalCents: ord.totalCents,
+        inviteCode: bf.inviteCode,
+        tokenAmountB: bf.tokenAmountB,
+      })
+      if (r.ok) {
+        sentCount += 1
+        await markBuffNotificationTelegramSent(ord.id)
+      }
+    } else {
+      await notifyTelegramAutoBuffStatus({
+        orderId: ord.id,
+        orderCode: ord.code,
+        email: ord.email,
+        totalCents: ord.totalCents,
+        inviteCode: bf.inviteCode,
+        tokenAmountB: bf.tokenAmountB,
+        providerOrderCode: bf.providerOrderCode,
+        status: bf.status === "failed" || bf.status === "needs_review" ? "failed" : "processing",
+        errorMessage: bf.errorMessage,
+      })
       sentCount += 1
-      await markBuffNotificationTelegramSent(ord.id)
     }
   }
 

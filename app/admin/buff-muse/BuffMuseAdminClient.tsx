@@ -46,6 +46,8 @@ export function BuffMuseAdminClient({
   const [existsInDb, setExistsInDb] = useState(initialConfig.existsInDb)
   const [productName, setProductName] = useState(initialConfig.productName)
   const [isEnabled, setIsEnabled] = useState(initialConfig.isEnabled)
+  const [processingMode, setProcessingMode] = useState(initialConfig.processingMode)
+  const [accgiareConnected] = useState(initialConfig.accgiareConnected)
   const [tiers, setTiers] = useState<BuffMuseTierConfig[]>(initialConfig.tiers)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -164,6 +166,7 @@ export function BuffMuseAdminClient({
         body: JSON.stringify({
           productName: productName.trim(),
           isEnabled,
+          processingMode,
           tiers: tiers.map((t) => ({
             tokenAmountB: t.tokenAmountB,
             priceCents: t.priceCents,
@@ -280,6 +283,75 @@ export function BuffMuseAdminClient({
           >
             <Power className="size-3.5" />
             <span>{isEnabled ? "Đang BẬT" : "Đang TẮT"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Processing Mode Card: Auto API vs Manual Fallback */}
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Zap className="size-4 text-primary" />
+              <span>Cơ chế xử lý đơn Buff Token (/buff-muse)</span>
+            </h2>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Khi chọn <strong>Auto qua API AccGiaRe</strong>, hệ thống tự gọi API đặt bơm ngay khi khách thanh toán; Telegram chỉ báo trạng thái từ API.
+            </p>
+          </div>
+          <Link
+            href="/admin/muse-vip"
+            className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${
+              accgiareConnected
+                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                : "bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+            }`}
+          >
+            {accgiareConnected
+              ? "✓ API AccGiaRe đã kết nối"
+              : "Chưa có API Key AccGiaRe → Cài tại /admin/muse-vip"}
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => setProcessingMode("auto_accgiare")}
+            className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
+              processingMode === "auto_accgiare"
+                ? "border-primary bg-primary/10"
+                : "border-border bg-background/50 hover:bg-secondary/30"
+            }`}
+          >
+            <div className="font-semibold text-xs text-foreground flex items-center justify-between">
+              <span>⚡ Tự động qua API AccGiaRe (1.250đ/1B)</span>
+              {processingMode === "auto_accgiare" && (
+                <span className="text-[10px] text-primary font-bold">Đang chọn</span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Tự đẩy lệnh sang Docker Auto-Buff &amp; cập nhật trạng thái về Telegram (không cần bơm tay). Nếu chưa có key sẽ tự fallback về thủ công.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setProcessingMode("manual")}
+            className={`text-left rounded-xl border p-3.5 transition-all cursor-pointer ${
+              processingMode === "manual"
+                ? "border-primary bg-primary/10"
+                : "border-border bg-background/50 hover:bg-secondary/30"
+            }`}
+          >
+            <div className="font-semibold text-xs text-foreground flex items-center justify-between">
+              <span>🖐️ Thủ công qua Telegram (Admin tự bơm)</span>
+              {processingMode === "manual" && (
+                <span className="text-[10px] text-primary font-bold">Đang chọn</span>
+              )}
+            </div>
+            <p className="text-[11px] text-muted-foreground mt-1">
+              Gửi tin nhắn kèm nút Copy mã mời &amp; /done về Telegram để Admin xử lý tay khi nguồn API bảo trì.
+            </p>
           </button>
         </div>
       </div>

@@ -1,7 +1,10 @@
 import { prisma } from "./db"
 import { calculateExpectedBuffCost, MUSE_BUFF_STANDARD_PACKAGES } from "./buff-pricing"
+import { ACCGIARE_BUFF_WHOLESALE_PER_B, getAccgiareActiveConnection } from "./accgiare-affiliate"
 
 export const BUFF_MUSE_TIERS = [1, 5, 10, 20, 31] as const
+
+export type BuffProcessingMode = "auto_accgiare" | "manual"
 
 export interface BuffMuseTierConfig {
   tokenAmountB: number
@@ -19,6 +22,8 @@ export interface BuffMuseAdminConfig {
   productName: string
   isEnabled: boolean // true when visibility=public, editorialStatus=published, statusOverride !== "out_of_stock"
   statusOverride: string
+  processingMode: BuffProcessingMode
+  accgiareConnected: boolean
   tiers: BuffMuseTierConfig[]
 }
 
@@ -50,7 +55,10 @@ export async function findTargetBuffMuseProduct() {
 }
 
 export async function getBuffMuseAdminConfig(): Promise<BuffMuseAdminConfig> {
-  const product = await findTargetBuffMuseProduct()
+  const [product, accgiareConn] = await Promise.all([
+    findTargetBuffMuseProduct(),
+    getAccgiareActiveConnection(),
+  ])
 
   const tiers: BuffMuseTierConfig[] = BUFF_MUSE_TIERS.map((b) => {
     const std = MUSE_BUFF_STANDARD_PACKAGES.find((p) => p.tokenAmountB === b)
@@ -85,6 +93,11 @@ export async function getBuffMuseAdminConfig(): Promise<BuffMuseAdminConfig> {
       product.statusOverride !== "out_of_stock"
   )
 
+  const isManualExplicit = Boolean(
+    product?.variants.some((v) => v.provider === "manual")
+  )
+  const processingMode: BuffProcessingMode = isManualExplicit ? "manual" : "auto_accgiare"
+
   return {
     existsInDb: Boolean(product),
     productId: product?.id || null,
@@ -92,6 +105,8 @@ export async function getBuffMuseAdminConfig(): Promise<BuffMuseAdminConfig> {
     productName: product?.name || "Buff Token Muse AI Chính Chủ",
     isEnabled,
     statusOverride: product?.statusOverride || "auto",
+    processingMode,
+    accgiareConnected: Boolean(accgiareConn.config),
     tiers,
   }
 }
@@ -99,6 +114,7 @@ export async function getBuffMuseAdminConfig(): Promise<BuffMuseAdminConfig> {
 export interface SaveBuffMuseInput {
   productName: string
   isEnabled: boolean
+  processingMode?: BuffProcessingMode
   tiers: Array<{
     tokenAmountB: number
     priceCents: number
@@ -110,8 +126,12 @@ export interface SaveBuffMuseInput {
 export async function saveBuffMuseAdminConfig(input: SaveBuffMuseInput): Promise<BuffMuseAdminConfig> {
   const cleanName = input.productName.trim() || "Buff Token Muse AI Chính Chủ"
   const nextStatusOverride = input.isEnabled ? "auto" : "out_of_stock"
+  const mode: BuffProcessingMode = input.processingMode === "manual" ? "manual" : "auto_accgiare"
 
-  const existing = await findTargetBuffMuseProduct()
+  const [existing, accgiareConn] = await Promise.all([
+    findTargetBuffMuseProduct(),
+    mode === "auto_accgiare" ? getAccgiareActiveConnection() : Promise.resolve({ config: null, connectionId: undefined }),
+  ])
 
   await prisma.$transaction(async (tx) => {
     let targetProductId = existing?.id || null
@@ -189,6 +209,13 @@ export async function saveBuffMuseAdminConfig(input: SaveBuffMuseInput): Promise
             })
           : undefined)
 
+      const resolvedProvider = mode === "manual" ? "manual" : "accgiare"
+      const resolvedConnId = mode === "auto_accgiare" ? accgiareConn.connectionId || null : null
+      const resolvedWholesale =
+        mode === "auto_accgiare"
+          ? t.tokenAmountB * ACCGIARE_BUFF_WHOLESALE_PER_B
+          : calculateExpectedBuffCost(t.tokenAmountB)
+
       if (matched) {
         await tx.variant.update({
           where: { id: matched.id },
@@ -197,6 +224,9 @@ export async function saveBuffMuseAdminConfig(input: SaveBuffMuseInput): Promise
             priceCents: t.priceCents,
             compareAtPriceCents: t.compareAtPriceCents,
             tokenAmountB: t.tokenAmountB,
+            provider: resolvedProvider,
+            connectionId: resolvedConnId,
+            providerPrice: resolvedWholesale,
             isActive: t.isActive,
             sortOrder: idx,
           },
@@ -209,7 +239,9 @@ export async function saveBuffMuseAdminConfig(input: SaveBuffMuseInput): Promise
             priceCents: t.priceCents,
             compareAtPriceCents: t.compareAtPriceCents,
             tokenAmountB: t.tokenAmountB,
-            providerPrice: calculateExpectedBuffCost(t.tokenAmountB),
+            provider: resolvedProvider,
+            connectionId: resolvedConnId,
+            providerPrice: resolvedWholesale,
             maxQuantity: 5,
             isActive: t.isActive,
             sortOrder: idx,

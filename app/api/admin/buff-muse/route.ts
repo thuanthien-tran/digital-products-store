@@ -34,6 +34,7 @@ export async function PUT(req: Request) {
     const body = await req.json()
     const productName = typeof body.productName === "string" ? body.productName.trim() : ""
     const isEnabled = Boolean(body.isEnabled)
+    const processingMode = body.processingMode === "manual" ? "manual" : "auto_accgiare"
     const rawTiers = Array.isArray(body.tiers) ? body.tiers : []
 
     if (!productName) {
@@ -91,6 +92,7 @@ export async function PUT(req: Request) {
     const updated = await saveBuffMuseAdminConfig({
       productName,
       isEnabled,
+      processingMode,
       tiers: normalizedTiers,
     })
 

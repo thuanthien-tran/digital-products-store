@@ -254,9 +254,8 @@ export async function POST(req: Request) {
         )
       }
 
-      const isManualBuffItem = isBuffVariant && body.buffMode === "manual"
       const isProviderBacked =
-        !isManualBuffItem &&
+        !isBuffVariant &&
         Boolean(
           variant.connectionId ||
           variant.provider ||
@@ -359,7 +358,22 @@ export async function POST(req: Request) {
     }
     const itemsToCreate: ItemToCreate[] = []
 
-    const isManualBuffMode = hasBuff && body.buffMode === "manual"
+    const accgiareConn = hasBuff
+      ? await (await import("@/lib/accgiare-affiliate")).getAccgiareActiveConnection()
+      : null
+    const explicitManualBuff = hasBuff && (
+      body.buffMode === "manual" ||
+      variants.some((v) => v.provider === "manual")
+    )
+    const hasShopToolBuff = hasBuff && variants.some(
+      (v) => v.provider === "shoptool" || v.provider === "shoptoolgiare"
+    )
+    const isAccgiareBuffMode = Boolean(
+      hasBuff && !explicitManualBuff && !hasShopToolBuff && accgiareConn?.config
+    )
+    const isManualBuffMode = Boolean(
+      hasBuff && (explicitManualBuff || (!hasShopToolBuff && !isAccgiareBuffMode))
+    )
     const requestedCustomB =
       hasBuff && body.customTokenAmountB != null
         ? Math.floor(Number(body.customTokenAmountB))
@@ -390,8 +404,16 @@ export async function POST(req: Request) {
       let unitPriceCents = variant.priceCents
       let resolvedVariantId = variant.id
       let resolvedVariantName = variant.name
-      let resolvedConnId = isManualBuffMode ? null : variant.connectionId || null
-      let resolvedConnName = isManualBuffMode ? "Admin Tự Buff" : variant.connection?.name || null
+      let resolvedConnId = isManualBuffMode
+        ? null
+        : isAccgiareBuffMode
+        ? accgiareConn?.connectionId || variant.connectionId || null
+        : variant.connectionId || null
+      let resolvedConnName = isManualBuffMode
+        ? "Admin Tự Buff"
+        : isAccgiareBuffMode
+        ? accgiareConn?.connectionName || "AccGiaRe Auto-Buff"
+        : variant.connection?.name || null
 
       let tokenAmountB = variant.tokenAmountB
       if (tokenAmountB == null && variant.name) {
@@ -423,16 +445,20 @@ export async function POST(req: Request) {
         if (isManualBuffMode) {
           resolvedConnId = null
           resolvedConnName = "Admin Tự Buff"
+        } else if (isAccgiareBuffMode) {
+          resolvedConnId = accgiareConn?.connectionId || variant.connectionId || null
+          resolvedConnName = accgiareConn?.connectionName || "AccGiaRe Auto-Buff"
         }
       }
 
       const itemTotal = unitPriceCents * item.quantity
       totalCents += itemTotal
 
-      const wholesaleCost =
-        requestedCustomB !== null && tokenAmountB
-          ? calculateExpectedBuffCost(tokenAmountB)
-          : variant.providerPrice || (tokenAmountB ? calculateExpectedBuffCost(tokenAmountB) : null)
+      const wholesaleCost = isAccgiareBuffMode && tokenAmountB
+        ? tokenAmountB * 1250
+        : requestedCustomB !== null && tokenAmountB
+        ? calculateExpectedBuffCost(tokenAmountB)
+        : variant.providerPrice || (tokenAmountB ? calculateExpectedBuffCost(tokenAmountB) : null)
 
       itemsToCreate.push({
         productId: variant.productId,
@@ -470,6 +496,8 @@ export async function POST(req: Request) {
     const noteParts: string[] = []
     if (isManualBuffMode) {
       noteParts.push(`[BUFF_ADMIN_NOTIFY]`)
+    } else if (isAccgiareBuffMode) {
+      noteParts.push(`[AUTO_BUFF_ACCGIARE]`)
     }
     if (validatedInviteCode) {
       noteParts.push(`Mã mời Muse: ${validatedInviteCode}`)

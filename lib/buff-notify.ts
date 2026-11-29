@@ -12,6 +12,22 @@ export interface BuffOrderAlertPayload {
   tokenAmountB: number
 }
 
+export interface AutoBuffStatusAlertPayload {
+  orderId: string
+  orderCode: string
+  email?: string
+  totalCents: number
+  inviteCode: string
+  tokenAmountB: number
+  providerOrderCode?: string | null
+  providerCostVnd?: number | null
+  remainingWalletVnd?: number | null
+  providerLabel?: string
+  status: "processing" | "succeeded" | "failed"
+  errorMessage?: string | null
+  stats?: BuffSummaryStats
+}
+
 function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(amount)}đ`
 }
@@ -345,5 +361,197 @@ export async function sendTelegramDailySummary(stats: BuffSummaryStats): Promise
     return { ok: true }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Telegram error" }
+  }
+}
+
+export async function sendTelegramAutoBuffStatusMessage(
+  botToken: string,
+  chatId: string,
+  payload: AutoBuffStatusAlertPayload
+): Promise<{ ok: boolean; error?: string }> {
+  const {
+    orderCode,
+    inviteCode,
+    tokenAmountB,
+    totalCents,
+    providerOrderCode,
+    providerCostVnd,
+    remainingWalletVnd,
+    providerLabel = "AccGiaRe API",
+    status,
+    errorMessage,
+    stats,
+  } = payload
+
+  let text = ""
+  let replyMarkup: Record<string, unknown> | undefined
+
+  if (status === "processing") {
+    const costPart =
+      typeof providerCostVnd === "number" && providerCostVnd > 0
+        ? ` · Chi ví: <b>${escapeHtml(formatVnd(providerCostVnd))}</b>`
+        : ""
+    const walletPart =
+      typeof remainingWalletVnd === "number"
+        ? `\n💳 Số dư ví CTV còn lại: <b>${escapeHtml(formatVnd(remainingWalletVnd))}</b>`
+        : ""
+    const sourcePart = providerOrderCode
+      ? `\n🆔 Mã đơn nguồn: <code>#${escapeHtml(String(providerOrderCode))}</code> (${escapeHtml(providerLabel)})`
+      : `\n🔌 Nguồn xử lý: ${escapeHtml(providerLabel)}`
+
+    text =
+      `⚡ <b>[AUTO BUFF] ĐÃ GỬI LỆNH QUA API</b>\n\n` +
+      `📦 Mã đơn: <code>#${escapeHtml(orderCode)}</code>\n` +
+      `🔑 Mã mời: <code>${escapeHtml(inviteCode)}</code>\n` +
+      `⚡ Số lượng: <b>${tokenAmountB}B Token</b>\n` +
+      `💰 Khách trả: <b>${escapeHtml(formatVnd(totalCents))}</b>${costPart}` +
+      `${sourcePart}${walletPart}\n\n` +
+      `🤖 Trạng thái API: <i>Đang tự động bơm theo hàng chờ (không cần bơm tay).</i>`
+  } else if (status === "succeeded") {
+    const sourcePart = providerOrderCode
+      ? ` · Nguồn: <code>#${escapeHtml(String(providerOrderCode))}</code>`
+      : ""
+    const statsBlock = stats ? `\n\n${buildDailyBuffSummaryHtml(stats)}` : ""
+    text =
+      `✅ <b>[AUTO BUFF HOÀN TẤT] #${escapeHtml(orderCode)}</b>\n` +
+      `🔑 Mã mời: <code>${escapeHtml(inviteCode)}</code> · <b>${tokenAmountB}B Token</b> · <b>${escapeHtml(formatVnd(totalCents))}</b>${sourcePart}\n` +
+      `🎉 Hệ thống API đã bơm xong cho khách.` +
+      statsBlock
+  } else {
+    text =
+      `⚠️ <b>[AUTO BUFF LỖI API] #${escapeHtml(orderCode)}</b>\n\n` +
+      `🔑 Mã mời: <code>${escapeHtml(inviteCode)}</code>\n` +
+      `⚡ Số lượng: <b>${tokenAmountB}B Token</b>\n` +
+      `💰 Khách đã thanh toán: <b>${escapeHtml(formatVnd(totalCents))}</b>\n` +
+      `❌ Phản hồi API: <i>${escapeHtml(errorMessage || "Không rõ nguyên nhân")}</i>\n\n` +
+      `💡 Kiểm tra ví/API hoặc bấm nút dưới nếu bạn bơm bù thủ công xong:`
+    replyMarkup = {
+      inline_keyboard: [
+        [
+          { text: `📋 Copy Mã mời (${inviteCode})`, copy_text: { text: inviteCode } },
+          { text: `✅ Đã xử lý tay xong`, callback_data: `buff_done:${orderCode}` },
+        ],
+      ],
+    }
+  }
+
+  try {
+    const tgRes = await fetchWithTimeout(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      }),
+    })
+    if (!tgRes.ok) {
+      return { ok: false, error: await tgRes.text() }
+    }
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Telegram error" }
+  }
+}
+
+/**
+ * Sends a deduplicated Telegram notification for Auto-Buff API lifecycle status:
+ * processing (submitted to API), succeeded (API done), or failed (needs attention).
+ */
+export async function notifyTelegramAutoBuffStatus(
+  payload: AutoBuffStatusAlertPayload
+): Promise<void> {
+  const { orderId, orderCode, inviteCode, tokenAmountB, totalCents, status, errorMessage, providerOrderCode } =
+    payload
+  const notifType = `buff_auto_${status}`
+  const marker = `"orderId":"${orderId}"`
+
+  const title =
+    status === "processing"
+      ? `⚡ Auto Buff ${tokenAmountB}B đang chạy · #${orderCode}`
+      : status === "succeeded"
+      ? `✅ Auto Buff ${tokenAmountB}B hoàn tất · #${orderCode}`
+      : `⚠️ Auto Buff ${tokenAmountB}B lỗi API · #${orderCode}`
+
+  const message =
+    status === "processing"
+      ? `Đơn #${orderCode} (${tokenAmountB}B · ${inviteCode}) đã đẩy lệnh sang API${providerOrderCode ? ` (#${providerOrderCode})` : ""}.`
+      : status === "succeeded"
+      ? `Đơn #${orderCode} (${tokenAmountB}B · ${inviteCode}) đã được API bơm hoàn tất.`
+      : `Đơn #${orderCode} (${tokenAmountB}B · ${inviteCode}) lỗi API: ${errorMessage || "Lỗi nguồn"}.`
+
+  let notifId: string | null = null
+  let existingMeta: Record<string, unknown> = {}
+
+  try {
+    const existing = await prisma.adminNotification.findFirst({
+      where: {
+        type: notifType,
+        metadata: { contains: marker },
+      },
+    })
+
+    if (!existing) {
+      const created = await prisma.adminNotification.create({
+        data: {
+          type: notifType,
+          title,
+          message,
+          metadata: JSON.stringify({
+            orderId,
+            orderCode,
+            inviteCode,
+            tokenAmountB,
+            totalCents,
+            status,
+            providerOrderCode: providerOrderCode || null,
+            telegramSent: false,
+          }),
+          link: "/admin/orders",
+        },
+      })
+      notifId = created.id
+      existingMeta = { orderId, orderCode, status, telegramSent: false }
+    } else {
+      notifId = existing.id
+      try {
+        existingMeta = existing.metadata ? JSON.parse(existing.metadata) : {}
+      } catch {
+        existingMeta = { orderId, orderCode, status }
+      }
+      if (existingMeta.telegramSent === true) {
+        return
+      }
+    }
+  } catch (err) {
+    console.error("[AutoBuffNotify AdminNotification Error]:", err)
+  }
+
+  const tgConfig = await getTelegramConfig()
+  let telegramSent = false
+  let telegramError: string | null = null
+
+  if (tgConfig.botToken && tgConfig.chatId) {
+    const res = await sendTelegramAutoBuffStatusMessage(tgConfig.botToken, tgConfig.chatId, payload)
+    telegramSent = res.ok
+    telegramError = res.error || null
+  } else {
+    telegramError = "Chưa cấu hình Telegram Bot Token hoặc Chat ID"
+  }
+
+  if (notifId) {
+    try {
+      await prisma.adminNotification.update({
+        where: { id: notifId },
+        data: {
+          metadata: JSON.stringify({
+            ...existingMeta,
+            telegramSent,
+            ...(telegramError ? { telegramError } : {}),
+          }),
+        },
+      })
+    } catch {}
   }
 }

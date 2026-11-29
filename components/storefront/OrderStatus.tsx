@@ -594,6 +594,25 @@ export function OrderStatus({
         <p className="text-center text-xs text-muted-foreground">
           Hệ thống đang tự động kiểm tra kho. Trang sẽ cập nhật ngay khi tài khoản sẵn sàng.
         </p>
+
+        {currentItems.some((it) => /chính chủ|muse/i.test(`${it.productName} ${it.variantName}`)) && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2.5 text-xs text-amber-200 leading-relaxed">
+            <p>
+              🔐 Nếu bạn đặt gói <strong>Tạo Tài Khoản Muse Chính Chủ</strong>, hệ thống cần xác nhận <strong>mã OTP 6 số gửi về Gmail</strong> hoặc hoàn tất kích hoạt thủ công. Vui lòng giữ nguyên trang này hoặc nhắn Zalo Admin để được hỗ trợ nhập OTP ngay lập tức!
+            </p>
+            <div>
+              <a
+                href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào Admin, mình cần hỗ trợ đơn Muse VIP #${orderCode} (${email})`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 px-3 py-1.5 font-semibold text-amber-100 transition-colors"
+              >
+                <MessageCircle className="size-3.5" />
+                <span>Nhắn Zalo Admin hỗ trợ OTP</span>
+              </a>
+            </div>
+          </div>
+        )}
       </div>
     )
   }

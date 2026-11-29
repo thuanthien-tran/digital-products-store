@@ -118,10 +118,20 @@ async function sendPendingList(chatId: string, replyToMessageId?: number): Promi
   const lines = paidPending.map((b, idx) => {
     const o = b.orderItem!.order!
     const vnd = new Intl.NumberFormat("vi-VN").format(o.totalCents)
-    return `${idx + 1}. <code>#${escapeHtml(o.code)}</code> · Mã mời: <code>${escapeHtml(b.inviteCode)}</code> · <b>${b.tokenAmountB}B</b> · ${vnd}đ`
+    const modeTag =
+      b.usedMethod === "manual_queue"
+        ? "🖐️ Chờ bơm tay"
+        : b.status === "needs_review" || b.status === "failed"
+        ? "⚠️ Cần kiểm tra"
+        : `⚡ API Auto${b.providerOrderCode ? ` (#${b.providerOrderCode})` : ""}`
+    return `${idx + 1}. <code>#${escapeHtml(o.code)}</code> · Mã mời: <code>${escapeHtml(b.inviteCode)}</code> · <b>${b.tokenAmountB}B</b> · ${vnd}đ · <i>${escapeHtml(modeTag)}</i>`
   })
 
-  const buttons = paidPending.slice(0, 5).flatMap((b) => {
+  const manualOrFailed = paidPending.filter(
+    (b) => b.usedMethod === "manual_queue" || b.status === "needs_review" || b.status === "failed"
+  )
+
+  const buttons = manualOrFailed.slice(0, 5).flatMap((b) => {
     const o = b.orderItem!.order!
     return [
       [
@@ -137,10 +147,14 @@ async function sendPendingList(chatId: string, replyToMessageId?: number): Promi
 
   await replyTelegram(
     chatId,
-    `⏳ <b>ĐƠN BUFF ĐANG CHỜ (${paidPending.length})</b>\n\n${lines.join("\n")}\n\nBấm nút dưới hoặc gõ <code>/done MÃ_ĐƠN ghi chú</code>.`,
+    `⏳ <b>ĐƠN BUFF ĐANG XỬ LÝ (${paidPending.length})</b>\n\n${lines.join("\n")}${
+      manualOrFailed.length > 0
+        ? `\n\nĐơn cần xử lý tay: bấm nút dưới hoặc gõ <code>/done MÃ_ĐƠN ghi chú</code>.`
+        : `\n\n🤖 Tất cả đơn trên đang chạy tự động qua API.`
+    }`,
     {
       replyToMessageId,
-      replyMarkup: { inline_keyboard: buttons },
+      ...(buttons.length > 0 ? { replyMarkup: { inline_keyboard: buttons } } : {}),
     }
   )
 }
