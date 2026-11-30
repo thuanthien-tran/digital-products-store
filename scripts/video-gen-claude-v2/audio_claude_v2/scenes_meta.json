@@ -1,0 +1,32 @@
+{
+  "scene1": {
+    "title": "Hook - Tốn hơn 500k mỗi tháng",
+    "text": "Bạn có đang tốn hơn năm trăm nghìn mỗi tháng? Đã có giải pháp mới!",
+    "duration": 4.481792,
+    "file": "scene1.mp3"
+  },
+  "scene2": {
+    "title": "Problem - Hết sạch lượt dùng vẫn mất tiền & chặn 5h",
+    "text": "Chưa hết tháng đã hết sạch lượt dùng mà vẫn mất tiền, lại còn bị chặn năm tiếng!",
+    "duration": 4.201958,
+    "file": "scene2.mp3"
+  },
+  "scene3": {
+    "title": "Solution - Dùng bao nhiêu trả bấy nhiêu tiết kiệm 80%",
+    "text": "Dùng bao nhiêu trả bấy nhiêu, không lo hết hạn tháng, tiết kiệm đến tám mươi phần trăm!",
+    "duration": 4.402583,
+    "file": "scene3.mp3"
+  },
+  "scene4": {
+    "title": "Pricing & Compatibility - Giá chỉ từ 29K",
+    "text": "Đầy đủ các gói tài nguyên từ nhỏ đến lớn, giá chỉ từ hai mươi chín nghìn đồng!",
+    "duration": 4.141958,
+    "file": "scene4.mp3"
+  },
+  "scene5": {
+    "title": "CTA - Tự động 1 phút CapyGo",
+    "text": "Hệ thống tự động kích hoạt sau một phút tại website CapyGo chấm i-dê chấm vờ-nờ!",
+    "duration": 4.363,
+    "file": "scene5.mp3"
+  }
+}

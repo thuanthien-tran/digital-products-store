@@ -45,7 +45,7 @@ function makeClientOrderKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID()
   }
-  return "buff_muse_order_key"
+  return `buff_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`
 }
 
 export function BuffMuseClient({
@@ -87,7 +87,8 @@ export function BuffMuseClient({
 
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [idempotencyKey] = useState<string>(makeClientOrderKey)
+  // Rotated after every successful order so a back-navigation never replays an old (expired) order
+  const idempotencyKeyRef = useRef<string>("")
   const submittingRef = useRef(false)
 
   const isSystemBlocked = isProductOutOfStock || !productId || variants.length === 0
@@ -229,35 +230,48 @@ export function BuffMuseClient({
     setSubmitError(null)
 
     try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          inviteCode: inviteCode.trim().toUpperCase(),
-          customTokenAmountB: effectiveB,
-          idempotencyKey,
-          consentAccepted: true,
-          couponCode: appliedCoupon?.code || undefined,
-          items: [
-            {
-              productId,
-              variantId: targetVariant.id,
-              quantity: 1,
-            },
-          ],
-        }),
-      })
-      const data = await res.json()
+      if (!idempotencyKeyRef.current) idempotencyKeyRef.current = makeClientOrderKey()
+      const postOrder = () =>
+        fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            inviteCode: inviteCode.trim().toUpperCase(),
+            customTokenAmountB: effectiveB,
+            idempotencyKey: idempotencyKeyRef.current,
+            consentAccepted: true,
+            couponCode: appliedCoupon?.code || undefined,
+            items: [
+              {
+                productId,
+                variantId: targetVariant.id,
+                quantity: 1,
+              },
+            ],
+          }),
+        })
+      let res = await postOrder()
+      let data = await res.json().catch(() => ({}))
+      if (res.status === 409 && data.code === "IDEMPOTENCY_STALE") {
+        idempotencyKeyRef.current = makeClientOrderKey()
+        res = await postOrder()
+        data = await res.json().catch(() => ({}))
+      }
       if (!res.ok) {
+        // Validation errors: rotate key so the next attempt is a fresh order
+        if (res.status >= 400 && res.status < 500) idempotencyKeyRef.current = ""
         setSubmitError(data.error || "Không thể tạo đơn hàng lúc này")
         return
       }
 
+      idempotencyKeyRef.current = ""
       toast({
         title: "Đã tạo bảng thanh toán",
         description: "Quét mã VietQR để hệ thống tự động kích hoạt Buff Token ngay.",
       })
-      router.push(`/order/${data.id}`)
+      router.push(
+        `/order/${data.id}${data.accessToken ? `?token=${encodeURIComponent(data.accessToken)}` : ""}`
+      )
     } catch {
       setSubmitError("Lỗi kết nối máy chủ. Vui lòng thử lại.")
     } finally {

@@ -5,7 +5,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { CheckCircle2, Copy, Check, AlertCircle, AlertTriangle, Loader2, Clock, ArrowLeft, RefreshCw, Zap, MessageCircle } from "lucide-react"
 import { formatPrice } from "@/lib/utils"
-import { generateVietQRUrl } from "@/lib/vietqr"
+import { generateVietQRUrl, isTimoBankCode } from "@/lib/vietqr"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 
@@ -80,8 +80,8 @@ export function OrderStatus({
   const [qrLoaded, setQrLoaded] = useState(true)
   const [verifying, setVerifying] = useState(false)
 
-  // 10-minute (600s) countdown timer
-  const ORDER_TIMEOUT_SECONDS = 10 * 60
+  // 30-minute (1800s) countdown timer
+  const ORDER_TIMEOUT_SECONDS = 30 * 60
   const [secondsLeft, setSecondsLeft] = useState<number>(ORDER_TIMEOUT_SECONDS)
 
   // Countdown tick effect every 1 second
@@ -521,7 +521,7 @@ export function OrderStatus({
           <div className="space-y-1.5">
             <h2 className="text-lg font-bold text-foreground">Đơn hàng đã hết hạn thanh toán</h2>
             <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
-              Đơn hàng <span className="font-mono font-semibold text-foreground">#{orderCode}</span> đã tự động bị hủy do quá thời gian chờ thanh toán 10 phút.
+              Đơn hàng <span className="font-mono font-semibold text-foreground">#{orderCode}</span> đã tự động bị hủy do quá thời gian chờ thanh toán 30 phút.
             </p>
           </div>
           <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl max-w-md mx-auto leading-relaxed">
@@ -733,7 +733,12 @@ export function OrderStatus({
         {/* Transfer Metadata with Copy Actions */}
         <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-2.5 text-xs">
           {[
-            { label: "Ngân hàng nhận", value: bankName, copyVal: bankName, key: "bank" },
+            {
+              label: "Ngân hàng nhận",
+              value: isTimoBankCode(bankName) ? "Timo by Bản Việt (BVBank)" : bankName,
+              copyVal: isTimoBankCode(bankName) ? "Timo" : bankName,
+              key: "bank",
+            },
             { label: "Số tài khoản", value: accountNumber, copyVal: accountNumber, key: "acc" },
             { label: "Tên chủ tài khoản", value: accountName, copyVal: accountName, key: "name" },
             ...(isPartiallyPaid

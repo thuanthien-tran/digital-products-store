@@ -6,6 +6,7 @@ import { verifyAdminRequest } from "@/lib/auth"
 import { verifyVariantLiveStock } from "@/lib/provider-stock-verifier"
 import { normalizeCouponCode, validateAndReserveCoupon, OrderItemEvalInput } from "@/lib/coupon-service"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
+import { ORDER_EXPIRY_MS } from "@/lib/order-expiry"
 import {
   normalizeInviteCode,
   isValidInviteCode,
@@ -64,6 +65,17 @@ export async function POST(req: Request) {
         where: { idempotencyKey },
       })
       if (existingOrder) {
+        // Only replay orders that are still payable. A stale key (expired/cancelled/paid order)
+        // must never send the customer back to an old order — ask the client to rotate its key.
+        const replayable =
+          (existingOrder.status === "pending" || existingOrder.status === "partially_paid") &&
+          Date.now() - new Date(existingOrder.createdAt).getTime() <= ORDER_EXPIRY_MS
+        if (!replayable) {
+          return NextResponse.json(
+            { error: "Phiên đặt hàng đã cũ, vui lòng thử lại.", code: "IDEMPOTENCY_STALE" },
+            { status: 409 }
+          )
+        }
         if (existingOrder.email === emailValidation.normalized) {
           const replayRes = NextResponse.json({
             id: existingOrder.id,

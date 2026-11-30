@@ -1,0 +1,42 @@
+[
+  {
+    "index": 1,
+    "id": "scene1",
+    "title": "Hook - Bé Capy chỉ bí kíp",
+    "text": "Đang tạo ảnh bằng Muse AI mà hết sạch token? Để Capy chỉ cho bạn bí kíp này nhé!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-muse-v3\\audio_muse_v3\\scene1.mp3",
+    "duration": 6.94
+  },
+  {
+    "index": 2,
+    "id": "scene2",
+    "title": "Key 1 & 2 - Acc sẵn 1B-30B & Nạp từ 4K",
+    "text": "Có sẵn tài khoản một tỷ và ba mươi tỷ token dùng ngay! Hoặc nạp trực tiếp vào nick giá chỉ từ bốn nghìn đồng!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-muse-v3\\audio_muse_v3\\scene2.mp3",
+    "duration": 6.94
+  },
+  {
+    "index": 3,
+    "id": "scene3",
+    "title": "Key 3 - Tạo tài khoản A-Z",
+    "text": "Chưa có tài khoản? CapyGo hỗ trợ tạo mới từ A đến Z!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-muse-v3\\audio_muse_v3\\scene3.mp3",
+    "duration": 5.26
+  },
+  {
+    "index": 4,
+    "id": "scene4",
+    "title": "An toàn & Kích hoạt tự động",
+    "text": "Nạp siêu an toàn bằng mã mời, không cần mật khẩu, kích hoạt tự động sau một phút!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-muse-v3\\audio_muse_v3\\scene4.mp3",
+    "duration": 4.94
+  },
+  {
+    "index": 5,
+    "id": "scene5",
+    "title": "CTA Chốt đơn",
+    "text": "Sáng tạo thả ga không lo cạn ví! Ghé ngay website CapyGo để nhận ưu đãi hôm nay!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-muse-v3\\audio_muse_v3\\scene5.mp3",
+    "duration": 6.55
+  }
+]

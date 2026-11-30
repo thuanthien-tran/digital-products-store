@@ -1,0 +1,42 @@
+[
+  {
+    "index": 1,
+    "id": "scene1",
+    "title": "Hook - Bị chặn 5 tiếng khi làm việc",
+    "text": "Đang làm việc gấp mà bị chặn năm tiếng? Đã có CapyGo!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-claude-v1\\audio_claude_v1\\scene1.mp3",
+    "duration": 5.21
+  },
+  {
+    "index": 2,
+    "id": "scene2",
+    "title": "Solution - Có sẵn 10M đến 100M token",
+    "text": "Tại CapyGo, có sẵn từ mười triệu đến một trăm triệu token!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-claude-v1\\audio_claude_v1\\scene2.mp3",
+    "duration": 4.58
+  },
+  {
+    "index": 3,
+    "id": "scene3",
+    "title": "Models & Price - Giá chỉ từ 29K",
+    "text": "Đầy đủ các gói tài nguyên từ nhỏ đến lớn, giá chỉ từ hai mươi chín nghìn đồng!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-claude-v1\\audio_claude_v1\\scene3.mp3",
+    "duration": 4.99
+  },
+  {
+    "index": 4,
+    "id": "scene4",
+    "title": "Kích hoạt 1 phút & Bảo hành",
+    "text": "Hệ thống tự động kích hoạt sau một phút, bảo hành trọn vẹn đủ số lượng token uy tín!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-claude-v1\\audio_claude_v1\\scene4.mp3",
+    "duration": 5.52
+  },
+  {
+    "index": 5,
+    "id": "scene5",
+    "title": "CTA Chốt đơn",
+    "text": "Truy cập website CapyGo chấm i-dê chấm vờ-nờ để nhận ưu đãi!",
+    "file": "C:\\Users\\thuan\\Downloads\\WEB PROJECT\\accgiare-clone\\scripts\\video-gen-claude-v1\\audio_claude_v1\\scene5.mp3",
+    "duration": 4.73
+  }
+]

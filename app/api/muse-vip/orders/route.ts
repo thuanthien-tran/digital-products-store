@@ -9,6 +9,7 @@ import {
 } from '@/lib/muse-vip-config'
 import { getAccgiareProducts, normalizeAccgiareBaseUrl } from '@/lib/accgiare-affiliate'
 import { decryptSecret } from '@/lib/crypto'
+import { ORDER_EXPIRY_MS } from '@/lib/order-expiry'
 
 export async function POST(req: Request) {
   try {
@@ -54,6 +55,15 @@ export async function POST(req: Request) {
         where: { idempotencyKey },
       })
       if (existingOrder) {
+        const replayable =
+          (existingOrder.status === 'pending' || existingOrder.status === 'partially_paid') &&
+          Date.now() - new Date(existingOrder.createdAt).getTime() <= ORDER_EXPIRY_MS
+        if (!replayable) {
+          return NextResponse.json(
+            { error: 'Phiên đặt hàng đã cũ, vui lòng thử lại.', code: 'IDEMPOTENCY_STALE' },
+            { status: 409 }
+          )
+        }
         if (existingOrder.email === emailCheck.normalized) {
           const replayRes = NextResponse.json({
             id: existingOrder.id,

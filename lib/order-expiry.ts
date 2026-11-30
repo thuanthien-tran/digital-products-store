@@ -1,7 +1,7 @@
 import { prisma } from "./db"
 import { releaseCouponReservation } from "./coupon-service"
 
-export const ORDER_EXPIRY_MS = 10 * 60 * 1000 // 10 minutes
+export const ORDER_EXPIRY_MS = 30 * 60 * 1000 // 30 minutes
 
 /**
  * Checks if a pending order has exceeded the 10-minute payment timeout.
@@ -50,7 +50,7 @@ export async function cancelIfExpired(
         },
         data: {
           status: "cancelled",
-          note: "[Hệ thống]: Tự động hủy đơn do quá thời hạn thanh toán 10 phút.",
+          note: "[Hệ thống]: Tự động hủy đơn do quá thời hạn thanh toán 30 phút.",
         },
       })
 

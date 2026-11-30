@@ -1,0 +1,32 @@
+{
+  "scene1": {
+    "title": "Hook - Cày dự án mỗi ngày",
+    "text": "Bạn cần tài nguyên để làm việc và cày dự án mỗi ngày? Đã có CapyGo!",
+    "duration": 4.742417,
+    "file": "scene1.mp3"
+  },
+  "scene2": {
+    "title": "Workflow 1 - Lập trình & Sửa lỗi",
+    "text": "Cắm trực tiếp vào phần mềm, viết và sửa lỗi mượt mà không lo gián đoạn!",
+    "duration": 4.003417,
+    "file": "scene2.mp3"
+  },
+  "scene3": {
+    "title": "Workflow 2 - Sáng tạo & Nghiên cứu",
+    "text": "Viết bài sáng tạo và nghiên cứu thông tin siêu tiện lợi!",
+    "duration": 3.142375,
+    "file": "scene3.mp3"
+  },
+  "scene4": {
+    "title": "Pricing & Options - Từ 29K",
+    "text": "Đầy đủ các gói tài nguyên từ nhỏ đến lớn, giá chỉ từ hai mươi chín nghìn đồng!",
+    "duration": 4.141958,
+    "file": "scene4.mp3"
+  },
+  "scene5": {
+    "title": "CTA - Tự động 1 phút CapyGo",
+    "text": "Hệ thống tự động kích hoạt sau một phút tại website CapyGo chấm i-dê chấm vờ-nờ!",
+    "duration": 4.363,
+    "file": "scene5.mp3"
+  }
+}

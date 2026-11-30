@@ -29,7 +29,7 @@ function makeClientOrderKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID()
   }
-  return "muse_vip_order_key"
+  return `vip_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`
 }
 
 export function MuseVipClient({
@@ -47,7 +47,7 @@ export function MuseVipClient({
   const [consentAccepted, setConsentAccepted] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const [idempotencyKey] = useState<string>(makeClientOrderKey)
+  const idempotencyKeyRef = useRef<string>("")
   const submittingRef = useRef(false)
 
   const selectedPackage = packages.find((p) => p.key === selectedKey) || packages[0] || null
@@ -96,27 +96,37 @@ export function MuseVipClient({
     submittingRef.current = true
 
     try {
-      const res = await fetch("/api/muse-vip/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          variantId: selectedPackage.variantId,
-          quantity: effectiveQty,
-          email: trimmedEmail,
-          note: note.trim(),
-          consentAccepted,
-          idempotencyKey,
-        }),
-      })
+      if (!idempotencyKeyRef.current) idempotencyKeyRef.current = makeClientOrderKey()
+      const postOrder = () =>
+        fetch("/api/muse-vip/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            variantId: selectedPackage.variantId,
+            quantity: effectiveQty,
+            email: trimmedEmail,
+            note: note.trim(),
+            consentAccepted,
+            idempotencyKey: idempotencyKeyRef.current,
+          }),
+        })
 
-      const data = await res.json().catch(() => ({}))
+      let res = await postOrder()
+      let data = await res.json().catch(() => ({}))
+      if (res.status === 409 && data.code === "IDEMPOTENCY_STALE") {
+        idempotencyKeyRef.current = makeClientOrderKey()
+        res = await postOrder()
+        data = await res.json().catch(() => ({}))
+      }
       if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) idempotencyKeyRef.current = ""
         const msg = data.error || "Không thể tạo đơn hàng lúc này. Vui lòng thử lại."
         setSubmitError(msg)
         toast({ title: "Tạo đơn thất bại", description: msg, variant: "destructive" })
         return
       }
 
+      idempotencyKeyRef.current = ""
       router.push(`/order/${data.id}?token=${encodeURIComponent(data.accessToken || "")}`)
     } catch {
       const msg = "Lỗi kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại."

@@ -35,6 +35,27 @@ export function getStoreVariantAvailableStock(
   return variant._count.serials
 }
 
+/**
+ * Every Buff product card links to the single /buff-muse checkout. When at least one Buff
+ * product is live, hide the stale (out_of_stock) Buff duplicates so the catalog never shows
+ * a "Hết hàng" Buff card next to a working /buff-muse page.
+ */
+export function dedupeBuffProducts<
+  T extends {
+    fulfillmentType?: string | null
+    deliveryType: string
+    statusOverride?: string | null
+    variants: unknown[]
+  },
+>(products: T[]): T[] {
+  const isBuff = (p: T) => p.fulfillmentType === "buff" || p.deliveryType === "buff"
+  const hasLiveBuff = products.some(
+    (p) => isBuff(p) && p.statusOverride !== "out_of_stock" && p.variants.length > 0
+  )
+  if (!hasLiveBuff) return products
+  return products.filter((p) => !(isBuff(p) && p.statusOverride === "out_of_stock"))
+}
+
 export async function getStoreData() {
   try {
     await ensureDatabaseSchema()
@@ -72,7 +93,7 @@ export async function getStoreData() {
         badgeText: g.badgeText,
         badgeColor: g.badgeColor,
       })),
-      products: products.map((p) => {
+      products: dedupeBuffProducts(products).map((p) => {
         let parsedImages: string[] = []
         try {
           parsedImages = JSON.parse(p.images || "[]")

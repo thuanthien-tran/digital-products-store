@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma, ensureDatabaseSchema } from '@/lib/db'
-import { getStoreVariantAvailableStock } from '@/lib/store-data'
+import { dedupeBuffProducts, getStoreVariantAvailableStock } from '@/lib/store-data'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -34,7 +34,7 @@ export async function GET() {
       }),
     ])
 
-    const mappedProducts = products.map((p) => {
+    const mappedProducts = dedupeBuffProducts(products).map((p) => {
       let parsedImages: string[] = []
       try {
         parsedImages = JSON.parse(p.images || '[]')
