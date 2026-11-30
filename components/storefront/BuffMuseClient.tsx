@@ -283,24 +283,100 @@ export function BuffMuseClient({
   const couponAccordionOpen = couponOpen || Boolean(appliedCoupon) || Boolean(couponError)
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-      {/* Main Form Card */}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
+      {/* Left Column: Unboxed Value Prop & Minimal Stepper (MotionSites-inspired) */}
+      <aside className="lg:col-span-5 space-y-5 lg:pt-2">
+        <div className="space-y-3">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border border-white/12 bg-white/[0.04] text-primary">
+            <Zap className="size-3.5 shrink-0" />
+            <span>Auto API · Tự động 24/7</span>
+          </span>
+
+          <h1 className="font-heading font-bold text-2xl sm:text-4xl tracking-tight leading-[1.12] text-white">
+            Buff Token{" "}
+            <span className="bg-gradient-to-r from-[#FFF5EA] via-primary to-[#F59E0B] bg-clip-text text-transparent">
+              Muse AI
+            </span>
+          </h1>
+
+          <p className="text-xs sm:text-sm text-white/65 leading-relaxed">
+            Nhập mã mời, chọn gói 5B – 10B – 31B hoặc số lượng tùy chọn (1B–31B). Tiền về tài khoản là hệ thống tự đẩy lệnh bơm ngay lập tức.
+          </p>
+        </div>
+
+        <div className="border-t border-dashed border-white/12 pt-5 space-y-4">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/80">
+            <ShieldCheck className="size-4 text-primary shrink-0" />
+            <span>Quy trình xử lý tự động</span>
+          </div>
+
+          <ol className="space-y-3.5 text-xs text-white/65 leading-relaxed">
+            <li className="flex gap-3">
+              <span className="size-6 rounded-full border border-white/15 bg-white/[0.04] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+                1
+              </span>
+              <div>
+                <strong className="text-white/95 block mb-0.5">Nhập Mã mời Muse AI</strong>
+                Lấy mã mời 6 ký tự trong mục <em>Invite Friends</em> của ứng dụng Muse AI.
+              </div>
+            </li>
+            <li className="flex gap-3">
+              <span className="size-6 rounded-full border border-white/15 bg-white/[0.04] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+                2
+              </span>
+              <div>
+                <strong className="text-white/95 block mb-0.5">Quét mã VietQR thanh toán</strong>
+                Hệ thống tự động đối soát giao dịch 24/7 chỉ sau vài giây.
+              </div>
+            </li>
+            <li className="flex gap-3">
+              <span className="size-6 rounded-full border border-white/15 bg-white/[0.04] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+                3
+              </span>
+              <div>
+                <strong className="text-white/95 block mb-0.5">Kích hoạt Buff qua API</strong>
+                Lệnh bơm tự động chạy và cập nhật tiến độ trực tiếp trên trang đơn hàng.
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div className="border-t border-dashed border-white/12 pt-4 flex items-center justify-between text-xs">
+          <span className="text-white/55">Cần hỗ trợ nhanh?</span>
+          <a
+            href={`https://zalo.me/${ZALO_PHONE}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/12 bg-white/[0.04] hover:bg-white/[0.08] text-white/90 font-medium transition-colors"
+          >
+            <MessageCircle className="size-3.5 text-primary" />
+            <span>Nhắn Zalo →</span>
+          </a>
+        </div>
+      </aside>
+
+      {/* Right Column: Elevated Checkout Card */}
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-7 rounded-2xl border border-border bg-card p-3.5 sm:p-6 space-y-4 sm:space-y-5"
+        className="lg:col-span-7 relative overflow-hidden rounded-2xl sm:rounded-3xl border border-white/12 bg-[#131317] p-4 sm:p-6 space-y-5 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.85)]"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/45 to-transparent"
+        />
+
         {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/70">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex size-7 items-center justify-center rounded-lg bg-primary/15 border border-primary/30 text-primary">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-dashed border-white/10">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/12 border border-primary/30 text-primary">
               <Zap className="size-4" />
             </span>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-foreground leading-tight">
+              <h2 className="text-sm sm:text-base font-bold text-white leading-tight">
                 {productName}
               </h2>
-              <p className="text-[11px] sm:text-xs text-muted-foreground">
-                Hỗ trợ mọi mức từ 1B – 31B Token · Thanh toán VietQR
+              <p className="text-[11px] sm:text-xs text-white/55">
+                Hỗ trợ 1B – 31B Token · Đối soát VietQR
               </p>
             </div>
           </div>
@@ -399,10 +475,11 @@ export function BuffMuseClient({
             <span className="text-[11px] text-muted-foreground">Tối đa 31B / đơn</span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {QUICK_PRESETS.map((amountB) => {
               const presetInfo = computeCustomBuffPrice(amountB, variants)
               const isSelected = selectionMode === "preset" && selectedB === amountB
+              const unitPrice = Math.round(presetInfo.priceCents / amountB)
 
               return (
                 <button
@@ -410,26 +487,25 @@ export function BuffMuseClient({
                   type="button"
                   disabled={isSystemBlocked}
                   onClick={() => handleSelectPreset(amountB)}
-                  className={`relative text-left p-2.5 sm:p-3 rounded-xl border transition-ui active:scale-[0.97] ${
+                  className={`relative text-left p-3 rounded-xl border transition-ui active:scale-[0.97] ${
                     isSystemBlocked
-                      ? "border-border/50 bg-background/40 opacity-50 cursor-not-allowed"
+                      ? "border-white/5 bg-[#0B0B0E]/40 opacity-50 cursor-not-allowed"
                       : isSelected
-                      ? "border-primary bg-primary/12 shadow-[0_0_0_1px_rgba(230,166,111,0.35)] cursor-pointer"
-                      : "border-border bg-background/70 hover:border-primary/45 hover:bg-secondary/50 cursor-pointer"
+                      ? "border-primary/80 bg-white/[0.07] shadow-[0_0_0_1px_rgba(230,166,111,0.35)] cursor-pointer"
+                      : "border-white/10 bg-[#0B0B0E]/75 hover:border-white/25 hover:bg-white/[0.04] cursor-pointer"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1 mb-0.5">
-                    <span className="font-heading font-bold text-sm sm:text-[15px] text-foreground whitespace-nowrap">
+                  {amountB === 10 && (
+                    <span className="absolute -top-2 right-2 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-gradient-to-r from-[#FFF5EA] to-primary text-[#0D0D10] shadow-sm">
+                      Phổ biến
+                    </span>
+                  )}
+                  <div className="flex items-baseline justify-between gap-1 mb-1">
+                    <span className="font-heading font-bold text-base text-white whitespace-nowrap">
                       {amountB}B
                     </span>
-                    <span
-                      className={`size-4 rounded-full flex items-center justify-center border shrink-0 ${
-                        isSelected
-                          ? "bg-primary border-primary text-primary-foreground animate-chip-in"
-                          : "border-border bg-card"
-                      }`}
-                    >
-                      {isSelected && <Check className="size-2.5 stroke-[3]" />}
+                    <span className="text-[10px] text-white/45 tabular-nums whitespace-nowrap">
+                      {formatPrice(unitPrice)}/B
                     </span>
                   </div>
                   <span className="text-xs font-semibold text-primary tabular-nums block whitespace-nowrap">
@@ -444,30 +520,21 @@ export function BuffMuseClient({
               type="button"
               disabled={isSystemBlocked}
               onClick={handleEnableCustom}
-              className={`relative text-left p-2.5 sm:p-3 rounded-xl border transition-ui active:scale-[0.97] ${
+              className={`relative text-left p-3 rounded-xl border transition-ui active:scale-[0.97] ${
                 isSystemBlocked
-                  ? "border-border/50 bg-background/40 opacity-50 cursor-not-allowed"
+                  ? "border-white/5 bg-[#0B0B0E]/40 opacity-50 cursor-not-allowed"
                   : selectionMode === "custom"
-                  ? "border-primary bg-primary/12 shadow-[0_0_0_1px_rgba(230,166,111,0.35)] cursor-pointer"
-                  : "border-border bg-background/70 hover:border-primary/45 hover:bg-secondary/50 cursor-pointer"
+                  ? "border-primary/80 bg-white/[0.07] shadow-[0_0_0_1px_rgba(230,166,111,0.35)] cursor-pointer"
+                  : "border-white/10 bg-[#0B0B0E]/75 hover:border-white/25 hover:bg-white/[0.04] cursor-pointer"
               }`}
             >
-              <div className="flex items-center justify-between gap-1 mb-0.5">
-                <span className="font-heading font-bold text-[13px] sm:text-sm text-foreground inline-flex items-center gap-1 whitespace-nowrap">
-                  <SlidersHorizontal className="size-3.5 text-primary shrink-0" />
-                  <span>Tùy chọn</span>
-                </span>
-                <span
-                  className={`size-4 rounded-full flex items-center justify-center border shrink-0 ${
-                    selectionMode === "custom"
-                      ? "bg-primary border-primary text-primary-foreground animate-chip-in"
-                      : "border-border bg-card"
-                  }`}
-                >
-                  {selectionMode === "custom" && <Check className="size-2.5 stroke-[3]" />}
+              <div className="flex items-center gap-1.5 mb-1">
+                <SlidersHorizontal className="size-3.5 text-primary shrink-0" />
+                <span className="font-heading font-bold text-sm text-white whitespace-nowrap">
+                  Tùy chọn
                 </span>
               </div>
-              <span className="text-[11px] text-muted-foreground block">
+              <span className="text-[11px] text-white/60 block">
                 {selectionMode === "custom" ? `${effectiveB}B · Tự nhập` : "1B – 31B"}
               </span>
             </button>
@@ -611,25 +678,25 @@ export function BuffMuseClient({
         </div>
 
         {/* Summary & CTA */}
-        <div className="pt-2 border-t border-border/70 space-y-3">
+        <div className="pt-4 border-t border-dashed border-white/12 space-y-3.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">
-              Gói đã chọn: <strong className="text-primary">{effectiveB}B Token</strong>
+            <span className="text-white/60">
+              Gói đã chọn: <strong className="text-primary font-semibold">{effectiveB}B Token</strong>
             </span>
             <div className="text-right">
-              <span className="text-muted-foreground mr-1.5">Tổng thanh toán:</span>
-              <span className="text-lg sm:text-xl font-bold text-foreground tabular-nums">
+              <span className="text-white/60 mr-2">Tổng thanh toán:</span>
+              <span className="text-xl sm:text-2xl font-bold text-white tabular-nums">
                 {formatPrice(finalPrice)}
               </span>
             </div>
           </div>
 
-          <label className="flex items-start gap-2 text-[11px] text-muted-foreground cursor-pointer select-none">
+          <label className="flex items-start gap-2 text-[11px] text-white/60 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={consentAccepted}
               onChange={(e) => setConsentAccepted(e.target.checked)}
-              className="mt-0.5 rounded border-border accent-primary"
+              className="mt-0.5 rounded border-white/20 accent-primary"
             />
             <span>
               Tôi xác nhận đã nhập đúng mã mời Muse AI và đồng ý{" "}
@@ -654,7 +721,7 @@ export function BuffMuseClient({
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full h-11 rounded-xl bg-secondary border border-border hover:border-primary/40 text-foreground font-semibold text-sm flex items-center justify-center gap-2 transition-btn"
+              className="w-full h-12 rounded-xl bg-white/[0.06] border border-white/15 hover:border-primary/40 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-btn"
             >
               <MessageCircle className="size-4 text-primary" />
               <span>Nhắn Zalo đặt buff trực tiếp</span>
@@ -663,7 +730,7 @@ export function BuffMuseClient({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-11 rounded-xl bg-primary hover:bg-caramel-light text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-btn disabled:opacity-60 cursor-pointer shadow-[0_6px_20px_-8px_rgba(230,166,111,0.55)]"
+              className="w-full h-12 rounded-xl bg-[#FFF5EA] hover:bg-white text-[#0D0D10] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-btn disabled:opacity-60 cursor-pointer shadow-[0_0_24px_-6px_rgba(255,245,234,0.45)]"
             >
               {submitting ? (
                 <>
@@ -680,58 +747,6 @@ export function BuffMuseClient({
           )}
         </div>
       </form>
-
-      {/* Side Summary Card */}
-      <aside className="lg:col-span-5 rounded-2xl border border-border bg-card/85 p-4 sm:p-5 space-y-3.5 text-xs">
-        <div className="flex items-center gap-2 font-semibold text-sm text-foreground">
-          <ShieldCheck className="size-4 text-primary shrink-0" />
-          <span>Quy trình xử lý đơn Buff</span>
-        </div>
-
-        <ol className="space-y-2.5 text-muted-foreground leading-relaxed">
-          <li className="flex gap-2.5">
-            <span className="size-5 rounded-full bg-secondary border border-border text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
-              1
-            </span>
-            <span>
-              Nhập chính xác <strong className="text-foreground">Mã mời Muse AI</strong> &amp; chọn
-              số lượng (5B, 10B, 31B hoặc số B tùy chọn từ 1–31B).
-            </span>
-          </li>
-          <li className="flex gap-2.5">
-            <span className="size-5 rounded-full bg-secondary border border-border text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
-              2
-            </span>
-            <span>
-              Bấm nút Buff để hiện bảng thanh toán <strong className="text-foreground">VietQR</strong>.
-              Hệ thống tự động đối soát khi tiền về ngân hàng.
-            </span>
-          </li>
-          <li className="flex gap-2.5">
-            <span className="size-5 rounded-full bg-secondary border border-border text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
-              3
-            </span>
-            <span>
-              Ngay khi nhận được tiền, hệ thống{" "}
-              <strong className="text-foreground">tự động gửi lệnh Buff qua API</strong> kèm{" "}
-              <strong className="text-foreground">Mã mời + Số lượng Token</strong> và cập nhật tiến
-              trình hoàn tất trực tiếp trên trang đơn hàng của bạn.
-            </span>
-          </li>
-        </ol>
-
-        <div className="pt-2 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>Cần hỗ trợ gấp?</span>
-          <a
-            href={`https://zalo.me/${ZALO_PHONE}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline font-medium"
-          >
-            Nhắn Zalo →
-          </a>
-        </div>
-      </aside>
     </div>
   )
 }

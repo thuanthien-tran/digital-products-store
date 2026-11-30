@@ -747,50 +747,62 @@ export function StorefrontCatalog({
     const lowestBuffPrice = getProductLowestPrice(buffSpotlightProduct)
 
     return (
-      <div className="relative overflow-hidden rounded-2xl border border-primary/45 bg-gradient-to-r from-[#2A1E16] via-[#1C1613] to-[#16171A] p-4 sm:p-5 shadow-[0_12px_32px_-16px_rgba(230,166,111,0.3)]">
+      <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-[#0E0E12] p-4 sm:p-6 shadow-[0_18px_40px_-20px_rgba(0,0,0,0.85)]">
+        {/* Subtle MotionSites-style matrix grid & warm radial spotlight */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-primary/15 blur-2xl"
+          className="pointer-events-none absolute inset-0 opacity-[0.07]"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(255,255,255,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.35) 1px, transparent 1px)",
+            backgroundSize: "24px 24px",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-primary/18 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/45 to-transparent"
         />
 
-        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1.5 min-w-0">
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 lg:gap-6">
+          <div className="space-y-2 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider bg-primary/20 text-primary border border-primary/35">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider bg-white/[0.05] text-primary border border-primary/35">
                 <Zap className="size-3 shrink-0" aria-hidden="true" />
                 <span>Auto API · Bơm 24/7</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold bg-emerald-500/12 text-emerald-400 border border-emerald-500/25">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
                 <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
-                <span>Sẵn sàng xử lý tự động</span>
+                <span>Sẵn sàng tự động</span>
               </span>
-            </div>
-
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-              <h3 className="font-heading font-bold text-base sm:text-lg text-[#FFF5EA] tracking-tight">
-                {buffSpotlightProduct.name}
-              </h3>
               {lowestBuffPrice > 0 && (
-                <span className="text-xs sm:text-sm font-semibold text-primary tabular-nums">
-                  Từ {formatPrice(lowestBuffPrice)}
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold border border-dashed border-primary/45 bg-primary/[0.07] text-[#FFF5EA] tabular-nums">
+                  1B – 31B · Từ {formatPrice(lowestBuffPrice)}
                 </span>
               )}
             </div>
 
-            <p className="text-xs sm:text-[13px] text-muted-foreground leading-relaxed flex items-start gap-1.5">
-              <Sparkles className="size-3.5 text-primary/85 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                Nhập Mã mời Muse AI → Thanh toán VietQR → Tự động đẩy đơn bơm trực tiếp từ{" "}
-                <strong className="text-foreground font-medium">1B – 31B Token</strong>, không cần đợi duyệt tay.
+            <h3 className="font-heading font-bold text-lg sm:text-xl text-white tracking-tight leading-snug">
+              Buff Token{" "}
+              <span className="bg-gradient-to-r from-[#FFF5EA] via-primary to-[#F59E0B] bg-clip-text text-transparent">
+                Muse AI Chính Chủ
               </span>
+            </h3>
+
+            <p className="text-xs sm:text-[13px] text-white/65 leading-relaxed max-w-2xl">
+              Nhập Mã mời Muse AI → Thanh toán VietQR → Tự động đẩy lệnh bơm trực tiếp từ{" "}
+              <strong className="text-white/95 font-medium">1B – 31B Token</strong>, không cần đợi duyệt tay.
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
             <Button
               asChild
               variant="outline"
-              className="w-full sm:w-auto h-10 sm:h-11 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold border-primary/45 bg-primary/10 text-[#FFF5EA] hover:bg-primary/20 hover:border-primary/70 active:scale-[0.98] transition-btn"
+              className="w-full sm:w-auto h-10 sm:h-11 px-4 rounded-full text-xs sm:text-sm font-semibold border-white/15 bg-white/[0.04] text-white/90 hover:bg-white/[0.09] hover:border-white/30 active:scale-[0.98] transition-btn"
             >
               <Link href="/muse-vip">
                 <Sparkles className="size-4 text-primary shrink-0" strokeWidth={2} />
@@ -800,7 +812,7 @@ export function StorefrontCatalog({
 
             <Button
               asChild
-              className="w-full sm:w-auto h-10 sm:h-11 px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-semibold bg-primary text-primary-foreground hover:bg-caramel-light active:scale-[0.98] transition-btn shadow-[0_6px_20px_-6px_rgba(230,166,111,0.5)]"
+              className="w-full sm:w-auto h-10 sm:h-11 px-5 rounded-full text-xs sm:text-sm font-bold bg-[#FFF5EA] text-[#0D0D10] hover:bg-white active:scale-[0.98] transition-btn shadow-[0_0_24px_-6px_rgba(255,245,234,0.45)]"
             >
               <Link href="/buff-muse">
                 <Zap className="size-4 shrink-0" strokeWidth={2.2} />

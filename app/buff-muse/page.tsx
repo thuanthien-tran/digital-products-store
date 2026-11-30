@@ -60,40 +60,34 @@ export default async function BuffMusePage() {
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <Header initialSettings={settings} />
 
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 sm:px-6 pt-3.5 pb-10 sm:py-8 space-y-3.5 sm:space-y-5">
-        <div className="space-y-1">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 sm:px-6 pt-4 pb-12 sm:py-8 space-y-5 sm:space-y-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/"
-            className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="size-3 sm:size-3.5" />
+            <ArrowLeft className="size-3.5" />
             <span>Trang chủ</span>
           </Link>
-          <h1 className="font-heading font-bold text-xl sm:text-3xl tracking-tight text-foreground">
-            Buff Token Muse AI
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
-            Nhập mã mời, chọn số lượng buff (5B – 10B – 31B hoặc tùy chọn) rồi quét VietQR thanh toán để hệ thống tiến hành buff ngay.
-          </p>
-        </div>
 
-        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold">
-            <Zap className="size-3.5" />
-            <span>Buff Token (Acc sẵn có)</span>
-          </span>
-          <Link
-            href="/muse-vip"
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
-          >
-            <Sparkles className="size-3.5 text-primary" />
-            <span>Tạo Acc Chính Chủ (+ Buff 30B)</span>
-            {!museVipConfig.isEnabled && (
-              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-medium">
-                Tạm khóa
-              </span>
-            )}
-          </Link>
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-white/10 bg-[#131317] p-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF5EA] text-[#0D0D10] px-3.5 py-1.5 text-xs font-bold">
+              <Zap className="size-3.5" />
+              <span>Buff Token (Acc sẵn có)</span>
+            </span>
+            <Link
+              href="/muse-vip"
+              className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white/70 hover:text-white hover:bg-white/[0.06] transition-colors"
+            >
+              <Sparkles className="size-3.5 text-primary" />
+              <span>Tạo Acc Chính Chủ</span>
+              {!museVipConfig.isEnabled && (
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-medium">
+                  Tạm khóa
+                </span>
+              )}
+            </Link>
+          </div>
         </div>
 
         <BuffMuseClient
