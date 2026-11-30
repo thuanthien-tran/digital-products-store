@@ -5,6 +5,7 @@ import { verifyAdminRequest } from "@/lib/auth"
 import { validateStatusTransition, fulfillOrder, releaseOrderSerials } from "@/lib/fulfillment"
 import { redeemCouponReservation, releaseCouponReservation } from "@/lib/coupon-service"
 import { getVietnamDateKey } from "@/lib/buff-stats"
+import { reconcilePendingTimoOrders } from "@/lib/timo-email"
 
 const ORDER_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
 
@@ -569,6 +570,9 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url)
     const status = searchParams.get("status")
+
+    // Proactively sweep pending Timo Email orders when Admin loads the orders list (12s cooldown)
+    await reconcilePendingTimoOrders().catch(() => {})
 
     const whereClause: { status?: string } = {}
     if (status && status !== "all") {

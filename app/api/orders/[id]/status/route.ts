@@ -30,20 +30,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     let totalPaid = order.payments.reduce((sum, p) => sum + p.amount, 0)
     let remainingCents = Math.max(0, order.totalCents - totalPaid)
 
-    // 10-minute payment timeout check: auto-cancel unpaid pending order
-    let currentStatus = order.status
-    let isExpired = false
-    if (order.status === "pending" && totalPaid === 0) {
-      isExpired = await cancelIfExpired(order.id, order.createdAt, order.status, totalPaid)
-      if (isExpired) {
-        currentStatus = "cancelled"
-      }
-    }
-
     // Active Proactive Payment Reconciliation (Timo Email or SePay):
-    // If order is still pending or partially_paid, query configured channel directly to auto-confirm payment
+    // Always check incoming payment BEFORE auto-cancelling on expiry so a customer who paid
+    // right before the deadline is never falsely marked cancelled.
+    let currentStatus = order.status
     let currentItems = order.items
-    if (!isExpired && (currentStatus === "pending" || currentStatus === "partially_paid")) {
+    let isExpired = false
+    if (currentStatus === "pending" || currentStatus === "partially_paid") {
       try {
         const reconcileRes = await reconcileOrderPayment(order.id)
         if (reconcileRes.matched) {
@@ -70,7 +63,15 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
           }
         }
       } catch {
-        // Fallback silently if SePay API is momentarily unreachable
+        // Fallback silently if payment channel is momentarily unreachable
+      }
+    }
+
+    // 30-minute payment timeout check: auto-cancel unpaid pending order only if no payment matched
+    if (currentStatus === "pending" && totalPaid === 0) {
+      isExpired = await cancelIfExpired(order.id, order.createdAt, currentStatus, totalPaid)
+      if (isExpired) {
+        currentStatus = "cancelled"
       }
     }
 

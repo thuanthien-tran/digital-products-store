@@ -423,7 +423,9 @@ export function parseTimoBalanceEmailText(params: {
   if (requireAuthPass) {
     const hasSpfPass = /\bspf=pass\b/i.test(authResultsHeader)
     const hasDkimPass = /\bdkim=pass\b/i.test(authResultsHeader)
-    if (!hasSpfPass || !hasDkimPass) {
+    const hasDmarcPass = /\bdmarc=pass\b/i.test(authResultsHeader)
+    // Accept standard SPF+DKIM pass, or DMARC pass backed by SPF/DKIM alignment
+    if (!((hasSpfPass && hasDkimPass) || (hasDmarcPass && (hasSpfPass || hasDkimPass)))) {
       return null
     }
   }
@@ -762,4 +764,58 @@ export async function reconcileOrderWithTimoEmail(orderId: string): Promise<{
     amountReceived: totalCurrentPaid,
     message: `Đã nhận một phần tiền (${totalCurrentPaid.toLocaleString("vi-VN")}đ) qua Email Timo.`,
   }
+}
+
+let lastBatchReconcileMs = 0
+
+/**
+ * Background / admin batch sweep: checks recent Timo emails once and reconciles
+ * all pending/partially_paid orders (even if the customer closed their browser tab).
+ */
+export async function reconcilePendingTimoOrders(options?: { force?: boolean }): Promise<{
+  checked: number
+  matchedCount: number
+}> {
+  const now = Date.now()
+  if (!options?.force && now - lastBatchReconcileMs < 12_000) {
+    return { checked: 0, matchedCount: 0 }
+  }
+  lastBatchReconcileMs = now
+
+  const cfg = await getResolvedPaymentConfig()
+  if (cfg.activeProvider !== "timo_email") {
+    return { checked: 0, matchedCount: 0 }
+  }
+
+  const pendingOrders = await prisma.order.findMany({
+    where: {
+      status: { in: ["pending", "partially_paid"] },
+      createdAt: { gte: new Date(now - 24 * 60 * 60 * 1000) },
+    },
+    select: { id: true },
+    orderBy: { createdAt: "desc" },
+    take: 30,
+  })
+
+  if (pendingOrders.length === 0) {
+    return { checked: 0, matchedCount: 0 }
+  }
+
+  // Warm the 6s in-memory IMAP cache once so all pending orders share one IMAP fetch
+  const fetchRes = await fetchRecentTimoEmailTransactions({ bypassCache: Boolean(options?.force) })
+  if (!fetchRes.ok || fetchRes.transactions.length === 0) {
+    return { checked: pendingOrders.length, matchedCount: 0 }
+  }
+
+  let matchedCount = 0
+  for (const o of pendingOrders) {
+    try {
+      const res = await reconcileOrderWithTimoEmail(o.id)
+      if (res.matched) matchedCount++
+    } catch (err) {
+      console.error(`[Timo Batch Reconcile Error] order=${o.id}:`, err)
+    }
+  }
+
+  return { checked: pendingOrders.length, matchedCount }
 }
