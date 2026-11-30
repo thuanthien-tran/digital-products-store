@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import { prisma, ensureDatabaseSchema } from "@/lib/db"
@@ -54,6 +55,24 @@ async function getProduct(slug: string) {
     return product
   } catch {
     return null
+  }
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { slug } = await params
+  const [product, settings] = await Promise.all([getProduct(slug), getSiteSettings()])
+  const siteName = settings?.siteName || "CAPYGO"
+  if (!product) {
+    return { title: `Sản phẩm | ${siteName}` }
+  }
+  const cleanDesc = (product.description || "")
+    .replace(/\*\*/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160)
+  return {
+    title: `${product.name} | ${siteName}`,
+    description: cleanDesc || `Mua ${product.name} chính hãng, giao tự động tại ${siteName}.`,
   }
 }
 

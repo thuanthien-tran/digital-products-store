@@ -94,7 +94,7 @@ export function Footer({ initialSettings }: FooterProps) {
 
   return (
     <footer className="border-t border-border bg-card/70 text-foreground mt-10 sm:mt-12">
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-5 pb-16 sm:py-6 space-y-3.5 sm:space-y-4">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-5 pb-24 xl:pb-8 sm:pt-6 space-y-3.5 sm:space-y-4">
         {/* Row 1: Brand + Navigation & Zalo (Brand + Zalo stay on 1 compact line on mobile) */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center justify-between gap-3 min-w-0">

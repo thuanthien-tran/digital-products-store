@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   Sparkles,
@@ -156,7 +157,11 @@ export function MuseVipClient({
         <div className="lg:col-span-12 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 sm:p-4 flex items-start gap-2.5 text-xs text-amber-200 leading-relaxed">
           <AlertCircle className="size-4 text-amber-300 shrink-0 mt-0.5" />
           <div>
-            <strong>Dịch vụ Tạo Tài Khoản Muse Chính Chủ đang tạm ngưng nhận đơn</strong> (chưa bật hoặc chưa kết nối API AccGiaRe trong Admin). Bạn vẫn có thể xem trước các gói bên dưới và quay lại sau khi kết nối được kích hoạt.
+            <strong>Dịch vụ Tạo Tài Khoản Muse Chính Chủ đang tạm bảo trì.</strong> Bạn vẫn có thể xem trước các gói bên dưới hoặc chuyển sang{" "}
+            <Link href="/buff-muse" className="underline font-semibold text-amber-100 hover:text-white">
+              Buff Token Muse AI
+            </Link>{" "}
+            để nạp token cho tài khoản có sẵn.
           </div>
         </div>
       )}
@@ -169,7 +174,7 @@ export function MuseVipClient({
               <span>1. Chọn gói Muse AI</span>
             </h2>
             <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-              {packages.length} gói khả dụng
+              {isBlocked ? `${packages.length} gói tham khảo` : `${packages.length} gói khả dụng`}
             </span>
           </div>
 
@@ -390,7 +395,7 @@ export function MuseVipClient({
                 <span>Đang tạo mã VietQR...</span>
               </>
             ) : isBlocked ? (
-              <span>Tạm ngưng nhận đơn (Chờ bật API)</span>
+              <span>Tạm ngưng nhận đơn</span>
             ) : (
               <>
                 <span>Thanh toán VietQR ngay</span>

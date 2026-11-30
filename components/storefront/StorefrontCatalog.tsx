@@ -815,10 +815,10 @@ export function StorefrontCatalog({
   }
 
   return (
-    <section id="products" className="scroll-mt-20 space-y-8">
+    <section id="products" className="scroll-mt-36 space-y-8">
       {sidebarLayout ? (
         <>
-          <div id="catalog-heading" className="scroll-mt-20 space-y-1">
+          <div id="catalog-heading" className="scroll-mt-36 space-y-1">
             {title ? (
               <>
                 <h2 className="font-heading font-bold text-xl sm:text-2xl tracking-tight text-foreground">
