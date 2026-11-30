@@ -57,3 +57,6 @@ next-env.d.ts
 *.sqlite3
 prisma/*.bak*
 .audit/
+
+# Local video generation workspaces (large media)
+scripts/video-gen-*/
