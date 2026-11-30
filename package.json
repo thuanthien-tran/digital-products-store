@@ -17,6 +17,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "html-to-image": "^1.11.13",
+    "imapflow": "^2.12.2",
     "jose": "^6.2.14",
     "lucide-react": "^1.65.0",
     "next": "16.4.3",

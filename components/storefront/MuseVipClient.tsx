@@ -388,7 +388,7 @@ export function MuseVipClient({
         <div className="rounded-xl border border-border/70 bg-secondary/20 p-3.5 text-[11px] text-muted-foreground flex items-start gap-2 leading-relaxed">
           <Info className="size-4 text-primary shrink-0 mt-0.5" />
           <span>
-            Gói <strong>Muse AI 1 Tỷ Token</strong> trả về định dạng <code>Email | Link đọc mail lấy OTP</code> ngay trên màn hình đơn hàng sau khi thanh toán thành công.
+            Tất cả gói <strong>Tạo Tài Khoản Chính Chủ</strong> sử dụng trực tiếp Gmail bạn nhập ở trên và cần xác nhận mã <strong>OTP 6 số gửi về Gmail</strong> sau khi thanh toán.
           </span>
         </div>
       </div>

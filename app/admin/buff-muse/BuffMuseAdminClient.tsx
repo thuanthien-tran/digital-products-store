@@ -15,6 +15,7 @@ import {
   Send,
   Bell,
   Search,
+  ChevronDown,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -22,6 +23,8 @@ import { useToast } from "@/hooks/use-toast"
 import { formatPrice } from "@/lib/utils"
 import { computeCustomBuffPrice, MUSE_BUFF_STANDARD_PACKAGES } from "@/lib/buff-pricing"
 import type { BuffMuseAdminConfig, BuffMuseTierConfig } from "@/lib/buff-config"
+import type { MuseVipAdminConfig } from "@/lib/muse-vip-config"
+import { MuseVipApiSection } from "@/components/admin/MuseVipSection"
 
 const PREVIEW_AMOUNTS = [1, 2, 5, 7, 10, 15, 20, 25, 31] as const
 
@@ -35,9 +38,11 @@ export interface TelegramAdminSummary {
 
 export function BuffMuseAdminClient({
   initialConfig,
+  initialMuseVip,
   initialTelegram,
 }: {
   initialConfig: BuffMuseAdminConfig
+  initialMuseVip: MuseVipAdminConfig
   initialTelegram: TelegramAdminSummary
 }) {
   const router = useRouter()
@@ -47,7 +52,8 @@ export function BuffMuseAdminClient({
   const [productName, setProductName] = useState(initialConfig.productName)
   const [isEnabled, setIsEnabled] = useState(initialConfig.isEnabled)
   const [processingMode, setProcessingMode] = useState(initialConfig.processingMode)
-  const [accgiareConnected] = useState(initialConfig.accgiareConnected)
+  const [accgiareConnected, setAccgiareConnected] = useState(initialConfig.accgiareConnected)
+  const [tgExpanded, setTgExpanded] = useState(!initialTelegram.configured)
   const [tiers, setTiers] = useState<BuffMuseTierConfig[]>(initialConfig.tiers)
   const [saving, setSaving] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -201,29 +207,40 @@ export function BuffMuseAdminClient({
   }
 
   return (
-    <form onSubmit={handleSave} className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-6 max-w-5xl">
+      {/* Unified Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground flex items-center gap-2">
             <Zap className="size-5 text-primary" />
-            <span>Quản Lý Giá Buff Token Muse (/buff-muse)</span>
+            <span>Muse AI &amp; Buff Token</span>
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Điều chỉnh trạng thái nhận đơn, giá các gói 5B – 10B – 31B và mức tính giá Tùy chọn (1B – 31B).
+            Quản lý tập trung API AccGiaRe, bảng giá Buff Token (/buff-muse), Tạo Tài Khoản Chính Chủ (/muse-vip) và thông báo Telegram.
           </p>
         </div>
 
-        <Link
-          href="/buff-muse"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-border bg-card hover:bg-secondary text-xs font-semibold text-foreground transition-btn shrink-0 self-start sm:self-auto"
-        >
-          <span>Mở trang /buff-muse</span>
-          <ExternalLink className="size-3.5 text-primary" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            href="/buff-muse"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-border bg-card hover:bg-secondary text-xs font-semibold text-foreground transition-btn"
+          >
+            <span>Mở /buff-muse</span>
+            <ExternalLink className="size-3.5 text-primary" />
+          </Link>
+        </div>
       </div>
+
+      {/* Section 1 & 3: Shared AccGiaRe API + Tạo Tài Khoản Muse Chính Chủ (/muse-vip) */}
+      <MuseVipApiSection
+        initialConfig={initialMuseVip}
+        onConnectionChanged={(ok) => setAccgiareConnected(ok)}
+      />
+
+      {/* Section 2: Buff Token Muse (/buff-muse) */}
+      <form onSubmit={handleSave} className="space-y-4">
 
       {!existsInDb && (
         <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-start gap-2.5">
@@ -299,18 +316,17 @@ export function BuffMuseAdminClient({
               Khi chọn <strong>Auto qua API AccGiaRe</strong>, hệ thống tự gọi API đặt bơm ngay khi khách thanh toán; Telegram chỉ báo trạng thái từ API.
             </p>
           </div>
-          <Link
-            href="/admin/muse-vip"
+          <span
             className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition-colors ${
               accgiareConnected
                 ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                : "bg-amber-500/10 text-amber-300 border-amber-500/30 hover:bg-amber-500/20"
+                : "bg-amber-500/10 text-amber-300 border-amber-500/30"
             }`}
           >
             {accgiareConnected
               ? "✓ API AccGiaRe đã kết nối"
-              : "Chưa có API Key AccGiaRe → Cài tại /admin/muse-vip"}
-          </Link>
+              : "Chưa lưu API Key — dán ở mục 1 bên trên"}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -532,40 +548,55 @@ export function BuffMuseAdminClient({
         </Button>
       </div>
 
-      {/* Telegram Bot Configuration Card (Persists in DB so production works even without editing .env) */}
-      <div id="telegram-config" className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4 scroll-mt-20">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/70">
+      {/* Telegram Bot Configuration Card (Collapsible to keep unified console clean) */}
+      <div id="telegram-config" className="rounded-2xl border border-border bg-card p-4 sm:p-5 scroll-mt-20">
+        <div className={`flex flex-wrap items-center justify-between gap-2 ${tgExpanded ? "pb-3 border-b border-border/70 mb-4" : ""}`}>
           <div className="flex items-center gap-2">
             <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/15 border border-primary/30 text-primary">
               <Bell className="size-4" />
             </span>
             <div>
               <h2 className="text-sm font-bold text-foreground">
-                Thông báo &amp; Bot Telegram nhận đơn Buff
+                Thông báo Telegram trạng thái đơn Buff
               </h2>
               <p className="text-[11px] text-muted-foreground">
-                Lưu trực tiếp vào Database (mã hóa AES-256) và tự gắn Webhook cho domain thật.
+                Khi bật Auto API, Telegram chỉ báo trạng thái từ API (đang chạy / hoàn tất / lỗi).
               </p>
             </div>
           </div>
 
-          <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-              tgConfigured
-                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                : "bg-rose-500/10 text-rose-300 border-rose-500/30"
-            }`}
-          >
+          <div className="flex items-center gap-2">
             <span
-              className={`size-1.5 rounded-full ${
-                tgConfigured ? "bg-emerald-400 animate-pulse" : "bg-rose-400"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                tgConfigured
+                  ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                  : "bg-rose-500/10 text-rose-300 border-rose-500/30"
               }`}
-            />
-            {tgConfigured
-              ? `Đã kết nối (${tgSource === "db" ? "Database" : ".env"})`
-              : "Chưa cấu hình trên server này!"}
-          </span>
+            >
+              <span
+                className={`size-1.5 rounded-full ${
+                  tgConfigured ? "bg-emerald-400 animate-pulse" : "bg-rose-400"
+                }`}
+              />
+              {tgConfigured
+                ? `Đã kết nối (${tgSource === "db" ? "DB" : ".env"})`
+                : "Chưa cấu hình"}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setTgExpanded((v) => !v)}
+              className="h-8 text-xs gap-1 cursor-pointer"
+            >
+              <span>{tgExpanded ? "Thu gọn" : "Cấu hình"}</span>
+              <ChevronDown className={`size-3.5 transition-transform ${tgExpanded ? "rotate-180" : ""}`} />
+            </Button>
+          </div>
         </div>
+
+        {tgExpanded && (
+          <div className="space-y-4">
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1.5">
@@ -677,7 +708,10 @@ export function BuffMuseAdminClient({
             <span>Gửi lại các đơn Buff đang chờ</span>
           </Button>
         </div>
+          </div>
+        )}
       </div>
     </form>
+    </div>
   )
 }

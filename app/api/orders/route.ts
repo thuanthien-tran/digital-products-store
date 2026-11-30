@@ -365,11 +365,14 @@ export async function POST(req: Request) {
       body.buffMode === "manual" ||
       variants.some((v) => v.provider === "manual")
     )
-    const hasShopToolBuff = hasBuff && variants.some(
-      (v) => v.provider === "shoptool" || v.provider === "shoptoolgiare"
-    )
     const isAccgiareBuffMode = Boolean(
-      hasBuff && !explicitManualBuff && !hasShopToolBuff && accgiareConn?.config
+      hasBuff && !explicitManualBuff && accgiareConn?.config
+    )
+    const hasShopToolBuff = Boolean(
+      hasBuff &&
+      !explicitManualBuff &&
+      !isAccgiareBuffMode &&
+      variants.some((v) => v.provider === "shoptool" || v.provider === "shoptoolgiare")
     )
     const isManualBuffMode = Boolean(
       hasBuff && (explicitManualBuff || (!hasShopToolBuff && !isAccgiareBuffMode))

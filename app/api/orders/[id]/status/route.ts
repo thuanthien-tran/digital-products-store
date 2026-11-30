@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { verifyOrderAccess } from "@/lib/order-auth"
 import { cancelIfExpired, ORDER_EXPIRY_MS } from "@/lib/order-expiry"
-import { reconcileOrderWithSepay } from "@/lib/sepay"
+import { reconcileOrderPayment } from "@/lib/payment-reconcile"
 import { extractBuffDoneNote } from "@/lib/buff-stats"
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -40,12 +40,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }
     }
 
-    // Active Proactive SePay Reconciliation:
-    // If order is still pending or partially_paid, query SePay API directly to auto-confirm payment
+    // Active Proactive Payment Reconciliation (Timo Email or SePay):
+    // If order is still pending or partially_paid, query configured channel directly to auto-confirm payment
     let currentItems = order.items
     if (!isExpired && (currentStatus === "pending" || currentStatus === "partially_paid")) {
       try {
-        const reconcileRes = await reconcileOrderWithSepay(order.id)
+        const reconcileRes = await reconcileOrderPayment(order.id)
         if (reconcileRes.matched) {
           currentStatus = reconcileRes.orderStatus
           // Refresh order and items from DB

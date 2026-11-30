@@ -18,7 +18,6 @@ import {
   Menu,
   X,
   Zap,
-  Sparkles,
   ClipboardList,
 } from "lucide-react"
 import { NotificationBell } from "@/components/admin/NotificationBell"
@@ -45,8 +44,12 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
       { href: "/admin/orders", label: "Đơn hàng", icon: ShoppingBag, matchPrefixes: ["/admin/orders"] },
       { href: "/admin/ctv-notes", label: "Sổ đối chiếu CTV", icon: ClipboardList, matchPrefixes: ["/admin/ctv-notes"] },
-      { href: "/admin/buff-muse", label: "Buff Token Muse", icon: Zap, matchPrefixes: ["/admin/buff-muse"] },
-      { href: "/admin/muse-vip", label: "Muse VIP (API Riêng)", icon: Sparkles, matchPrefixes: ["/admin/muse-vip"] },
+      {
+        href: "/admin/buff-muse",
+        label: "Muse AI & Buff Token",
+        icon: Zap,
+        matchPrefixes: ["/admin/buff-muse", "/admin/muse-vip"],
+      },
       { href: "/admin/products", label: "Sản phẩm", icon: Package, matchPrefixes: ["/admin/products"] },
       { href: "/admin/coupons", label: "Mã giảm giá", icon: Ticket, matchPrefixes: ["/admin/coupons"] },
     ],

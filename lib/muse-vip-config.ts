@@ -4,7 +4,7 @@ import { ACCGIARE_DEFAULT_BASE_URL, normalizeAccgiareBaseUrl } from './accgiare-
 
 export const MUSE_VIP_PRODUCT_SLUG = 'muse-vip-affiliate-trial'
 
-export type MuseVipPackageKey = 'muse-1b' | 'muse-white' | 'muse-30b'
+export type MuseVipPackageKey = 'muse-white' | 'muse-30b'
 
 export interface MuseVipPackageDef {
   key: MuseVipPackageKey
@@ -24,23 +24,6 @@ export interface MuseVipPackageDef {
 }
 
 export const MUSE_VIP_PACKAGE_DEFS: readonly MuseVipPackageDef[] = [
-  {
-    key: 'muse-1b',
-    externalProductId: 'prod-muse-ai-1b-kbh',
-    externalVariantId: 'var-muse-1b-kbh',
-    deliveryMode: 'serials',
-    defaultName: 'Muse AI 1 Tỷ Token (KBH)',
-    defaultWholesaleVnd: 1000,
-    defaultPriceCents: 1500,
-    defaultCompareAtPriceCents: 3000,
-    defaultMinQty: 1,
-    defaultMaxQty: 20,
-    requiresCustomerGmail: false,
-    badge: 'Giao tự động',
-    description:
-      'Tài khoản Muse AI sẵn 1 Tỷ Token (Never expires). Thanh toán xong tự động bàn giao Email | Link đọc mail lấy OTP ngay trên web.',
-    sortOrder: 0,
-  },
   {
     key: 'muse-white',
     externalProductId: '3d69111b-0fd4-4db8-824d-667244e2958d',
@@ -161,9 +144,9 @@ function mapPackagesFromProduct(
   const variants = product?.variants || []
 
   return MUSE_VIP_PACKAGE_DEFS.map((def) => {
-    const matched =
-      variants.find((v) => v.sourceProduct?.externalId === def.externalVariantId) ||
-      variants.find((v) => v.sortOrder === def.sortOrder)
+    const matched = variants.find(
+      (v) => v.sourceProduct?.externalId === def.externalVariantId
+    )
 
     const wholesaleVnd = matched?.providerPrice ?? matched?.sourceProduct?.sourcePrice ?? def.defaultWholesaleVnd
 
@@ -325,7 +308,7 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
     const productData = {
       name: cleanProductName,
       description:
-        'Trang bán thử riêng các gói Muse AI (1 Tỷ Token, Tạo Tài Khoản Muse Trắng chính chủ, Tạo Tài Khoản Muse + Buff 30B) kết nối trực tiếp AccGiaRe Affiliate API.',
+        'Trang bán thử riêng các gói Tạo Tài Khoản Muse Chính Chủ (Muse Trắng & Muse + Buff 30B) kết nối trực tiếp AccGiaRe Affiliate API.',
       deliveryType: 'serials',
       fulfillmentType: 'serials',
       quantityMode: 'flexible',
@@ -334,7 +317,7 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
       editorialStatus: 'published',
       statusOverride: input.isEnabled ? 'auto' : 'out_of_stock',
       serviceInstructions:
-        '• Với gói Muse AI 1 Tỷ Token: copy Email và mở Link đọc mail lấy OTP để đăng nhập https://muse.ai ("Try another way" -> nhập OTP -> đặt mật khẩu).\n• Với gói Tạo Tài Khoản Chính Chủ: hệ thống đã đẩy yêu cầu cho Gmail của bạn; nếu cần xác thực mã OTP 6 số, vui lòng giữ liên hệ hoặc nhắn Admin qua Zalo để hoàn tất trong vài phút.',
+        '• Gói Tạo Tài Khoản Muse Chính Chủ đăng ký trực tiếp bằng Gmail của bạn.\n• Sau khi thanh toán VietQR, hệ thống đã chuyển yêu cầu sang nguồn xử lý; nếu cần xác thực mã OTP 6 số gửi về Gmail, vui lòng giữ liên hệ hoặc nhắn Admin qua Zalo để hoàn tất trong vài phút.',
     }
 
     const productId = existingProduct
@@ -411,9 +394,9 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
         },
       })
 
-      const matchedVariant =
-        existingVariants.find((v) => v.sourceProduct?.externalId === def.externalVariantId) ||
-        existingVariants.find((v) => v.sortOrder === def.sortOrder)
+      const matchedVariant = existingVariants.find(
+        (v) => v.sourceProduct?.externalId === def.externalVariantId
+      )
 
       const variantData = {
         name: variantName,
@@ -442,6 +425,17 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
             ...variantData,
             productId,
           },
+        })
+      }
+    }
+
+    // Deactivate deprecated packages (e.g. var-muse-1b-kbh) if present from an earlier version
+    const activeExtIds: string[] = MUSE_VIP_PACKAGE_DEFS.map((d) => d.externalVariantId)
+    for (const v of existingVariants) {
+      if (!v.sourceProduct?.externalId || !activeExtIds.includes(v.sourceProduct.externalId)) {
+        await tx.variant.update({
+          where: { id: v.id },
+          data: { isActive: false },
         })
       }
     }

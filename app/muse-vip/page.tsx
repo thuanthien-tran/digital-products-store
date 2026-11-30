@@ -7,7 +7,7 @@ import { Header } from "@/components/storefront/Header"
 import { Footer } from "@/components/storefront/Footer"
 import { ZaloWidget } from "@/components/storefront/ZaloWidget"
 import { MuseVipClient } from "@/components/storefront/MuseVipClient"
-import { ArrowLeft, Sparkles } from "lucide-react"
+import { ArrowLeft, Sparkles, Zap } from "lucide-react"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -16,9 +16,9 @@ export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSiteSettings()
   const siteName = settings?.siteName || "CAPYGO"
   return {
-    title: `Muse AI VIP — Tài khoản & Token | ${siteName}`,
+    title: `Tạo Tài Khoản Muse AI Chính Chủ | ${siteName}`,
     description:
-      "Mua nhanh Muse AI 1 Tỷ Token hoặc tạo tài khoản Muse AI chính chủ qua Gmail với thanh toán VietQR tự động.",
+      "Đăng ký tài khoản Muse AI chính chủ (Muse Trắng hoặc kèm Buff 30B) trực tiếp bằng Gmail của bạn với thanh toán VietQR.",
     robots: {
       index: false,
       follow: false,
@@ -58,8 +58,22 @@ export default async function MuseVipPage() {
           </div>
 
           <p className="text-xs sm:text-sm text-muted-foreground">
-            Chọn gói Muse AI 1 Tỷ Token hoặc Tạo tài khoản Muse chính chủ qua Gmail, thanh toán nhanh bằng VietQR.
+            Chọn gói Tạo tài khoản Muse chính chủ (Muse Trắng hoặc kèm sẵn Buff 30B) trên Gmail của bạn, thanh toán nhanh bằng VietQR.
           </p>
+        </div>
+
+        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1">
+          <Link
+            href="/buff-muse"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
+          >
+            <Zap className="size-3.5 text-primary" />
+            <span>Buff Token (Acc sẵn có)</span>
+          </Link>
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold">
+            <Sparkles className="size-3.5" />
+            <span>Tạo Acc Chính Chủ (+ Buff 30B)</span>
+          </span>
         </div>
 
         <MuseVipClient

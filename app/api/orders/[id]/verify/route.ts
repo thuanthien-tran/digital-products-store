@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
-import { reconcileOrderWithSepay } from "@/lib/sepay"
+import { reconcileOrderPayment } from "@/lib/payment-reconcile"
 
 export const dynamic = "force-dynamic"
 
@@ -34,14 +34,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }, { status: 400 })
     }
 
-    // Trigger proactive reconciliation with SePay API
-    const reconcileRes = await reconcileOrderWithSepay(order.id)
+    // Trigger proactive reconciliation with active payment channel (Timo Email or SePay)
+    const reconcileRes = await reconcileOrderPayment(order.id)
 
     if (reconcileRes.matched && (reconcileRes.orderStatus === "paid" || reconcileRes.orderStatus === "processing")) {
       return NextResponse.json({
         success: true,
         paid: true,
-        status: "paid",
+        status: reconcileRes.orderStatus,
         message: "Hệ thống đã tự động xác nhận nhận tiền thành công! Đang bàn giao tài khoản.",
       })
     }

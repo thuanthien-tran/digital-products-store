@@ -1,13 +1,7 @@
-import { ensureDatabaseSchema } from "@/lib/db"
-import { getMuseVipAdminConfig } from "@/lib/muse-vip-config"
-import { MuseVipAdminClient } from "./MuseVipAdminClient"
+import { redirect } from "next/navigation"
 
 export const dynamic = "force-dynamic"
-export const revalidate = 0
 
-export default async function AdminMuseVipPage() {
-  await ensureDatabaseSchema()
-  const config = await getMuseVipAdminConfig()
-
-  return <MuseVipAdminClient initialConfig={config} />
+export default function AdminMuseVipRedirectPage() {
+  redirect("/admin/buff-muse")
 }

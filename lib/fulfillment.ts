@@ -228,43 +228,45 @@ export async function fulfillOrder(
         let accgiareBuffConfig: { baseUrl: string; apiKey: string } | null = null
 
         if (!forceManualQueue) {
-          const isExplicitShopTool =
-            item.variant?.provider === 'shoptool' ||
-            item.variant?.provider === 'shoptoolgiare' ||
-            item.variant?.connection?.provider === 'shoptool' ||
-            item.variant?.connection?.provider === 'shoptoolgiare'
+          // Prefer AccGiaRe Affiliate API whenever an active AccGiaRe connection exists
+          if (
+            item.variant?.connection?.isEnabled &&
+            item.variant.connection.apiKeyEncrypted &&
+            (item.variant.connection.provider === 'accgiare' ||
+              item.variant.connection.baseUrl?.toLowerCase().includes('accgiare.id.vn'))
+          ) {
+            try {
+              accgiareBuffConfig = {
+                baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
+                apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
+              }
+            } catch {}
+          }
+          if (!accgiareBuffConfig) {
+            const activeAccgiare = await getAccgiareActiveConnection()
+            accgiareBuffConfig = activeAccgiare.config
+          }
 
-          if (isExplicitShopTool) {
-            if (item.variant?.connection?.isEnabled && item.variant.connection.apiKeyEncrypted) {
-              try {
-                shopToolConfig = {
-                  baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
-                  apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
-                }
-              } catch {}
-            }
-            if (!shopToolConfig) {
-              const activeConn = await getShopToolActiveConnection()
-              shopToolConfig = activeConn.config
-            }
-          } else {
-            // Prefer AccGiaRe Affiliate API for Buff Token Auto
-            if (
-              item.variant?.connection?.isEnabled &&
-              item.variant.connection.apiKeyEncrypted &&
-              (item.variant.connection.provider === 'accgiare' ||
-                item.variant.connection.baseUrl?.toLowerCase().includes('accgiare.id.vn'))
-            ) {
-              try {
-                accgiareBuffConfig = {
-                  baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
-                  apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
-                }
-              } catch {}
-            }
-            if (!accgiareBuffConfig) {
-              const activeAccgiare = await getAccgiareActiveConnection()
-              accgiareBuffConfig = activeAccgiare.config
+          if (!accgiareBuffConfig) {
+            const isExplicitShopTool =
+              item.variant?.provider === 'shoptool' ||
+              item.variant?.provider === 'shoptoolgiare' ||
+              item.variant?.connection?.provider === 'shoptool' ||
+              item.variant?.connection?.provider === 'shoptoolgiare'
+
+            if (isExplicitShopTool) {
+              if (item.variant?.connection?.isEnabled && item.variant.connection.apiKeyEncrypted) {
+                try {
+                  shopToolConfig = {
+                    baseUrl: item.variant.connection.baseUrl.trim().replace(/\/+$/, ''),
+                    apiKey: decryptSecret(item.variant.connection.apiKeyEncrypted),
+                  }
+                } catch {}
+              }
+              if (!shopToolConfig) {
+                const activeConn = await getShopToolActiveConnection()
+                shopToolConfig = activeConn.config
+              }
             }
           }
         }

@@ -5,6 +5,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { CheckCircle2, Copy, Check, AlertCircle, AlertTriangle, Loader2, Clock, ArrowLeft, RefreshCw, Zap, MessageCircle } from "lucide-react"
 import { formatPrice } from "@/lib/utils"
+import { generateVietQRUrl } from "@/lib/vietqr"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 
@@ -622,7 +623,13 @@ export function OrderStatus({
   const qrTransferAmount = isPartiallyPaid && remainingCents > 0 ? remainingCents : totalCents
   const currentQrUrl =
     isPartiallyPaid && remainingCents > 0
-      ? `https://qr.sepay.vn/img?bank=${bankName}&acc=${accountNumber}&amount=${qrTransferAmount}&des=${orderCode}&template=qr_only`
+      ? generateVietQRUrl({
+          bankCode: bankName,
+          accountNumber,
+          accountName,
+          amount: qrTransferAmount,
+          description: orderCode,
+        })
       : qrUrl
 
   return (

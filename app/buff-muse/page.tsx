@@ -2,11 +2,12 @@ import { Metadata } from "next"
 import Link from "next/link"
 import { getSiteSettings } from "@/lib/settings"
 import { findTargetBuffMuseProduct } from "@/lib/buff-config"
+import { getMuseVipStorefrontConfig } from "@/lib/muse-vip-config"
 import { Header } from "@/components/storefront/Header"
 import { Footer } from "@/components/storefront/Footer"
 import { ZaloWidget } from "@/components/storefront/ZaloWidget"
 import { BuffMuseClient, type BuffMuseVariant } from "@/components/storefront/BuffMuseClient"
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, Sparkles, Zap } from "lucide-react"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -21,9 +22,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function BuffMusePage() {
-  const [settings, activeProduct] = await Promise.all([
+  const [settings, activeProduct, museVipConfig] = await Promise.all([
     getSiteSettings(),
     findTargetBuffMuseProduct(),
+    getMuseVipStorefrontConfig(),
   ])
 
   const variants: BuffMuseVariant[] = (activeProduct?.variants || [])
@@ -71,9 +73,25 @@ export default async function BuffMusePage() {
             Buff Token Muse AI
           </h1>
           <p className="text-xs sm:text-sm text-muted-foreground">
-            Nhập mã mời, chọn số lượng buff (5B – 10B – 31B hoặc tùy chọn) rồi quét VietQR thanh toán để shop tiến hành buff ngay.
+            Nhập mã mời, chọn số lượng buff (5B – 10B – 31B hoặc tùy chọn) rồi quét VietQR thanh toán để hệ thống tiến hành buff ngay.
           </p>
         </div>
+
+        {museVipConfig.isEnabled && (
+          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold">
+              <Zap className="size-3.5" />
+              <span>Buff Token (Acc sẵn có)</span>
+            </span>
+            <Link
+              href="/muse-vip"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
+            >
+              <Sparkles className="size-3.5 text-primary" />
+              <span>Tạo Acc Chính Chủ (+ Buff 30B)</span>
+            </Link>
+          </div>
+        )}
 
         <BuffMuseClient
           productId={activeProduct?.id || null}

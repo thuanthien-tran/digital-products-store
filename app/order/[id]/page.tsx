@@ -7,6 +7,7 @@ import { Footer } from "@/components/storefront/Footer"
 import { ZaloWidget } from "@/components/storefront/ZaloWidget"
 import { OrderStatus } from "@/components/storefront/OrderStatus"
 import { generateVietQRUrl } from "@/lib/vietqr"
+import { getResolvedPaymentConfig } from "@/lib/payment-config"
 import { verifyAdminToken } from "@/lib/auth"
 import { cancelIfExpired } from "@/lib/order-expiry"
 import { syncBuffFulfillmentsForOrder } from "@/lib/fulfillment"
@@ -51,9 +52,10 @@ function maskEmail(email: string): string {
 export default async function OrderPage({ params, searchParams }: Props) {
   const { id } = await params
   const sp = searchParams ? await searchParams : {}
-  const [order, settings] = await Promise.all([
+  const [order, settings, payCfg] = await Promise.all([
     getOrder(id),
     getSiteSettings(),
+    getResolvedPaymentConfig(),
   ])
   if (!order) notFound()
 
@@ -81,9 +83,9 @@ export default async function OrderPage({ params, searchParams }: Props) {
 
   const canViewCredentials = isAdmin || isOwner
 
-  const bankCode = process.env.BANK_NAME || "MB"
-  const accountNumber = process.env.BANK_ACCOUNT_NUMBER || "0356970964"
-  const accountName = process.env.BANK_ACCOUNT_NAME || "TRAN THUAN THIEN"
+  const bankCode = payCfg.bankCode
+  const accountNumber = payCfg.accountNumber
+  const accountName = payCfg.accountName
 
   const totalPaid = order.payments.reduce((sum, p) => sum + p.amount, 0)
   const remainingCents = Math.max(0, order.totalCents - totalPaid)
