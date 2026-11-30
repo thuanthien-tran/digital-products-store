@@ -70,8 +70,8 @@ export default async function BuffMusePage() {
             <span>Trang chủ</span>
           </Link>
 
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-full border border-white/10 bg-[#131317] p-1">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF5EA] text-[#0D0D10] px-3.5 py-1.5 text-xs font-bold">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#24353D] bg-[#111B20] p-1">
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#EAB067] text-[#0E161B] px-3.5 py-1.5 text-xs font-bold">
               <Zap className="size-3.5" />
               <span>Buff Token (Acc sẵn có)</span>
             </span>

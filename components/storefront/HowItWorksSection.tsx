@@ -75,7 +75,7 @@ function StepCard({
       style={{
         transitionDelay: revealed ? `${index * 60}ms` : "0ms",
       }}
-      className={`group relative flex flex-col justify-between rounded-xl sm:rounded-2xl border border-border bg-card p-3.5 sm:p-5 transition-[transform,opacity,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-primary/45 hover:shadow-[0_16px_36px_-18px_rgba(230,166,111,0.3)] ${
+      className={`group relative flex flex-col justify-between rounded-xl sm:rounded-2xl border border-[#24353D] bg-[#111B20] p-3.5 sm:p-5 transition-[transform,opacity,border-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-[#EAB067]/50 hover:shadow-[0_16px_32px_-18px_rgba(0,0,0,0.85)] ${
         revealed ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
       }`}
     >
@@ -97,7 +97,7 @@ function StepCard({
           style={{
             opacity: 0,
             background:
-              "radial-gradient(240px circle at var(--card-x, 50%) var(--card-y, 50%), rgba(242, 188, 142, 0.16), transparent 70%)",
+              "radial-gradient(240px circle at var(--card-x, 50%) var(--card-y, 50%), rgba(234, 176, 103, 0.14), rgba(24, 37, 43, 0.22) 45%, transparent 72%)",
           }}
           className="absolute inset-0 transition-opacity duration-200"
         />
@@ -159,7 +159,7 @@ export function HowItWorksSection() {
     <section
       ref={sectionRef}
       id="how"
-      className="space-y-3.5 sm:space-y-5 pt-6 sm:pt-8 border-t border-border scroll-mt-20"
+      className="space-y-3.5 sm:space-y-5 pt-6 sm:pt-8 border-t border-dashed border-white/12 scroll-mt-20"
     >
       <div className="flex items-end justify-between gap-3">
         <div className="space-y-0.5 sm:space-y-1">

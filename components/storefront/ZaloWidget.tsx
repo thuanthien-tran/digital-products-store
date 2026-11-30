@@ -1,12 +1,19 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import { usePathname } from "next/navigation"
 import { Headphones, ArrowUp } from "lucide-react"
 
 const zalo1 = (process.env.NEXT_PUBLIC_ZALO_PHONE_1 || "0356970964").replace(/\D/g, "")
 
 export function ZaloWidget() {
+  const pathname = usePathname()
   const [showScrollTop, setShowScrollTop] = useState(false)
+
+  const hasMobileStickyCheckout =
+    pathname.startsWith("/product/") ||
+    pathname.startsWith("/buff-muse") ||
+    pathname.startsWith("/muse-vip")
 
   useEffect(() => {
     const handleScroll = () => {
@@ -28,7 +35,9 @@ export function ZaloWidget() {
   return (
     <aside
       aria-label="Tiện ích hỗ trợ và điều hướng"
-      className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 flex flex-col items-center gap-2 print:hidden"
+      className={`fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 flex-col items-center gap-2 print:hidden ${
+        hasMobileStickyCheckout ? "hidden lg:flex" : "flex"
+      }`}
     >
       {showScrollTop && (
         <button

@@ -120,10 +120,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       const hasActiveBuff = currentItems.some(
         (it) => it.buffFulfillment && (it.buffFulfillment.status === "submitting" || it.buffFulfillment.status === "processing")
       )
-      if (hasActiveBuff) {
+      const hasPendingAccgiareService =
+        Boolean(order.note?.includes("[ACCGIARE_ORDER:")) &&
+        currentItems.some((it) => it.serials.length < it.quantity)
+
+      if (hasActiveBuff || hasPendingAccgiareService) {
         try {
-          const { syncBuffFulfillmentsForOrder } = await import("@/lib/fulfillment")
-          await syncBuffFulfillmentsForOrder(order.id)
+          const { fulfillOrder, syncBuffFulfillmentsForOrder } = await import("@/lib/fulfillment")
+          if (hasPendingAccgiareService) {
+            await fulfillOrder(order.id)
+          }
+          if (hasActiveBuff) {
+            await syncBuffFulfillmentsForOrder(order.id)
+          }
           const refreshed = await prisma.order.findUnique({
             where: { id: order.id },
             include: {

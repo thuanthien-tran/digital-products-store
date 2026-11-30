@@ -27,7 +27,11 @@ function renderHeroTitle(rawTitle: string, titleColor?: string | null, highlight
         <span
           key={index}
           style={accentColor ? { color: accentColor } : undefined}
-          className={accentColor ? "inline" : "text-primary inline"}
+          className={
+            accentColor
+              ? "inline"
+              : "text-[#EAB067] inline"
+          }
         >
           {part.slice(2, -2)}
         </span>
@@ -121,25 +125,25 @@ export function HeroSection({ settings }: HeroSectionProps) {
   return (
     <section
       ref={sectionRef}
-      className="relative w-full rounded-2xl border border-border bg-card px-5 py-5 sm:px-7 sm:py-6 lg:px-8 lg:py-7 overflow-hidden"
+      className="relative w-full rounded-2xl border border-[#24353D] bg-[#111B20] px-5 py-6 sm:px-8 sm:py-7 lg:px-9 lg:py-8 overflow-hidden shadow-[0_18px_40px_-24px_rgba(0,0,0,0.85)]"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
-        {/* Left: Core message & distinct primary/secondary actions on stable high-contrast surface */}
+      <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-9 items-center">
+        {/* Left: Solid matte storefront hero without AI-template grid or pill clutter */}
         <div className="relative z-10 lg:col-span-7 space-y-4">
-          <div className="space-y-2">
-            <h1 className="font-heading font-bold tracking-tight text-[24px] sm:text-[30px] lg:text-[36px] leading-[1.18] text-foreground">
+          <div className="space-y-2.5">
+            <h1 className="font-heading font-bold tracking-tight text-[26px] sm:text-[32px] lg:text-[38px] leading-[1.15] text-[#F3F6F8]">
               {renderHeroTitle(heroTitle, settings?.heroTitleColor, settings?.heroHighlightColor)}
             </h1>
-            <p className="text-sm sm:text-[15px] text-muted-foreground leading-relaxed max-w-xl">
+            <p className="text-sm sm:text-[15px] text-[#9BAAB2] leading-relaxed max-w-xl">
               {heroSubtitle}
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-0.5">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
             <a
               href="#catalog-heading"
               onClick={handleScrollToCatalog}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:bg-caramel-light active:scale-[0.98] transition-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#EAB067] text-[#0E161B] font-bold text-sm hover:bg-[#F4C483] active:scale-[0.98] transition-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
               <span>{heroCtaText}</span>
               <ArrowDown className="size-4 shrink-0" strokeWidth={2.25} />
@@ -147,19 +151,19 @@ export function HeroSection({ settings }: HeroSectionProps) {
 
             <Link
               href="/lookup"
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl border border-border bg-background hover:bg-secondary text-foreground font-medium text-sm transition-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-xl border border-[#24353D] bg-[#18252B] hover:bg-[#1E2E36] hover:border-[#324852] text-[#F3F6F8] font-medium text-sm transition-btn focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Search className="size-3.5 text-muted-foreground shrink-0" />
+              <Search className="size-3.5 text-[#EAB067] shrink-0" />
               <span>Tra cứu đơn hàng</span>
             </Link>
           </div>
 
-          {/* Concise single-line operational summary */}
-          <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {/* Clean single-line operational summary (no pill boxes) */}
+          <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#9BAAB2]">
             {TRUST_NOTES.map((text, idx) => (
               <span key={text} className="inline-flex items-center gap-2">
                 {idx > 0 && (
-                  <span className="text-border select-none" aria-hidden="true">
+                  <span className="text-[#2E424C] select-none" aria-hidden="true">
                     ·
                   </span>
                 )}
@@ -169,11 +173,11 @@ export function HeroSection({ settings }: HeroSectionProps) {
           </div>
         </div>
 
-        {/* Right: Signature Pixel Capybara with soft drifting caramel ambient light behind illustration */}
+        {/* Right: Signature Pixel Capybara with gentle ambient light behind pond */}
         <div className="relative lg:col-span-5">
           <div
             aria-hidden="true"
-            className="hidden sm:block pointer-events-none absolute -inset-6 rounded-full bg-[radial-gradient(circle_at_center,rgba(230,166,111,0.22)_0%,rgba(230,166,111,0.06)_45%,transparent_72%)] blur-2xl ambient-caramel-orb"
+            className="hidden sm:block pointer-events-none absolute -inset-6 rounded-full bg-[radial-gradient(circle_at_center,rgba(234,176,103,0.12)_0%,rgba(16,185,129,0.08)_48%,transparent_72%)] blur-2xl ambient-caramel-orb"
           />
           <div
             ref={capyWrapperRef}

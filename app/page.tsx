@@ -3,7 +3,6 @@ import { MessageCircle, Search } from "lucide-react"
 import { getStoreData } from "@/lib/store-data"
 import { Header } from "@/components/storefront/Header"
 import { Footer } from "@/components/storefront/Footer"
-import { HeroSection } from "@/components/storefront/HeroSection"
 import { StorefrontCatalog } from "@/components/storefront/StorefrontCatalog"
 import { HowItWorksSection } from "@/components/storefront/HowItWorksSection"
 import { ZaloWidget } from "@/components/storefront/ZaloWidget"
@@ -19,10 +18,7 @@ export default async function HomePage() {
     <div className="flex min-h-screen flex-col bg-background text-foreground selection:bg-primary/20 selection:text-primary">
       <Header initialSettings={settings} />
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 pt-5 sm:pt-7 pb-12 space-y-10 sm:space-y-12">
-        {/* 1. Compact Hero & Pixel Capybara */}
-        <HeroSection settings={settings} />
-
-        {/* 2. Search, Category Filter & Product List */}
+        {/* 1. Search, Brand Marquee, Category Filter & Product List (Buff Banner at top; HeroSection temporarily hidden) */}
         <StorefrontCatalog groups={groups} products={products} showFeatured={false} />
 
         {/* 3. How It Works (Interactive 4-Step Pipeline with Travelling Light) */}

@@ -277,7 +277,7 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
   return (
     <article
       ref={cardRef}
-      className="group relative h-full flex flex-col justify-between rounded-2xl border border-[#E6A66F]/35 bg-gradient-to-br from-[#2E2219] via-[#201B18] to-[#16171A] p-5 sm:p-6 transition-card hover:border-[#E6A66F]/75 shadow-[0_12px_30px_-18px_rgba(230,166,111,0.2)] hover:shadow-[0_20px_42px_-16px_rgba(230,166,111,0.36)]"
+      className="group relative h-full flex flex-col justify-between rounded-2xl border border-[#2C404A] bg-[#111B20] p-5 sm:p-6 transition-card hover:border-[#EAB067]/60 shadow-[0_12px_28px_-18px_rgba(0,0,0,0.85)]"
     >
       {/* 1.5px Cursor-Tracking Caramel Border Glow Ring */}
       <div
@@ -291,7 +291,7 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-2xl overflow-hidden">
         {/* One-time soft ivory sheen sweep on viewport entry */}
         {hasEntered && (
-          <div className="absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-[#FFF5EA]/14 to-transparent featured-sheen-once" />
+          <div className="absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-[#F4E6CC]/10 to-transparent featured-sheen-once" />
         )}
 
         {/* Desktop-only subtle cursor-following light spot (zero React re-renders) */}
@@ -300,7 +300,7 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
           style={{
             opacity: 0,
             background:
-              "radial-gradient(300px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(242, 188, 142, 0.24), rgba(230, 166, 111, 0.06) 45%, transparent 72%)",
+              "radial-gradient(280px circle at var(--spot-x, 50%) var(--spot-y, 50%), rgba(234, 176, 103, 0.14), rgba(24, 37, 43, 0.25) 45%, transparent 72%)",
           }}
           className="absolute inset-0 transition-opacity duration-200"
         />

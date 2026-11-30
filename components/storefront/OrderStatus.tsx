@@ -8,6 +8,7 @@ import { formatPrice } from "@/lib/utils"
 import { generateVietQRUrl, isTimoBankCode } from "@/lib/vietqr"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
+import { saveRecentOrder } from "@/lib/recent-orders"
 
 const ZALO_PHONE = (process.env.NEXT_PUBLIC_ZALO_PHONE_1 || "0356970964").replace(/\D/g, "")
 
@@ -83,6 +84,16 @@ export function OrderStatus({
   // 30-minute (1800s) countdown timer
   const ORDER_TIMEOUT_SECONDS = 30 * 60
   const [secondsLeft, setSecondsLeft] = useState<number>(ORDER_TIMEOUT_SECONDS)
+
+  // Remember order on this browser for quick re-open on /lookup
+  useEffect(() => {
+    if (!orderId || !orderCode) return
+    saveRecentOrder({
+      id: orderId,
+      code: orderCode,
+      createdAt: createdAt || new Date().toISOString(),
+    })
+  }, [orderId, orderCode, createdAt])
 
   // Countdown tick effect every 1 second
   useEffect(() => {

@@ -15,8 +15,13 @@ import {
   Zap,
   Sparkles,
   ArrowRight,
+  Check,
+  ShieldCheck,
+  LayoutGrid,
+  List,
 } from "lucide-react"
 import { ProductCard, type ProductCardVariant } from "@/components/storefront/ProductCard"
+import { BrandIcon } from "@/components/storefront/BrandIcons"
 import { FeaturedBentoShowcase } from "@/components/storefront/FeaturedBentoShowcase"
 import { formatPrice, normalizeVietnamese } from "@/lib/utils"
 
@@ -77,6 +82,10 @@ export function StorefrontCatalog({
   const [searchQuery, setSearchQuery] = useState("")
   const [priceRange, setPriceRange] = useState<PriceRangeKey>("all")
   const [sortBy, setSortBy] = useState<SortOptionKey>("default")
+  const [onlyInStock, setOnlyInStock] = useState<boolean>(false)
+  const [quickViewProduct, setQuickViewProduct] = useState<StorefrontProduct | null>(null)
+  const [selectedBuffVariantId, setSelectedBuffVariantId] = useState<string>("")
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid")
   const [currentPage, setCurrentPage] = useState<number>(1)
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState<boolean>(false)
   const [liveStockMap, setLiveStockMap] = useState<
@@ -362,6 +371,16 @@ export function StorefrontCatalog({
     const list = productsWithLiveStock.filter((p) => {
       if (selectedGroup !== "all" && p.groupId !== selectedGroup) return false
 
+      if (onlyInStock) {
+        const isAvailable =
+          p.statusOverride !== "out_of_stock" &&
+          (p.deliveryType === "contact" ||
+            p.fulfillmentType === "buff" ||
+            p.deliveryType === "buff" ||
+            p.variants.some((v) => v.availableStock > 0))
+        if (!isAvailable) return false
+      }
+
       const lowestPrice = getProductLowestPrice(p)
       if (priceRange === "under_50k" && lowestPrice >= 50000) return false
       if (priceRange === "50k_100k" && (lowestPrice < 50000 || lowestPrice > 100000)) return false
@@ -421,7 +440,7 @@ export function StorefrontCatalog({
     }
 
     return sorted
-  }, [productsWithLiveStock, selectedGroup, searchQuery, priceRange, sortBy])
+  }, [productsWithLiveStock, selectedGroup, searchQuery, priceRange, sortBy, onlyInStock])
 
   const buffSpotlightProduct = useMemo(() => {
     return (
@@ -439,12 +458,22 @@ export function StorefrontCatalog({
     setSelectedGroup("all")
     setPriceRange("all")
     setSortBy("default")
+    setOnlyInStock(false)
     setCurrentPage(1)
   }
 
   useEffect(() => {
     setCurrentPage(1)
-  }, [selectedGroup, searchQuery, priceRange, sortBy])
+  }, [selectedGroup, searchQuery, priceRange, sortBy, onlyInStock])
+
+  useEffect(() => {
+    if (!quickViewProduct) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setQuickViewProduct(null)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [quickViewProduct])
 
   // Smooth GPU sliding pill behind active category tab (zero layout shift)
   useEffect(() => {
@@ -511,7 +540,7 @@ export function StorefrontCatalog({
 
   const trimmedQuery = searchQuery.trim()
   const hasActiveFilters = Boolean(
-    trimmedQuery || selectedGroup !== "all" || priceRange !== "all" || sortBy !== "default"
+    trimmedQuery || selectedGroup !== "all" || priceRange !== "all" || sortBy !== "default" || onlyInStock
   )
 
   const priceRangeLabels: Record<PriceRangeKey, string> = {
@@ -530,24 +559,29 @@ export function StorefrontCatalog({
     name_desc: "Tên: Z – A",
   }
 
-  const renderResultSummary = () => (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm">
-      <p className="text-muted-foreground">
-        Hiển thị{" "}
-        <strong
-          key={filteredProducts.length}
-          className="inline-block font-semibold text-foreground tabular-nums animate-price-flash"
-        >
-          {filteredProducts.length}
-        </strong>{" "}
-        sản phẩm
-        {currentGroupName ? (
-          <>
-            {" "}
-            trong <strong className="font-semibold text-foreground">{currentGroupName}</strong>
-          </>
-        ) : null}
-      </p>
+  const renderResultSummary = (compactChipsOnly = false) => {
+    if (compactChipsOnly && !hasActiveFilters) return null
+
+    return (
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm">
+        {!compactChipsOnly && (
+          <p className="text-muted-foreground">
+            Hiển thị{" "}
+            <strong
+              key={filteredProducts.length}
+              className="inline-block font-semibold text-foreground tabular-nums animate-price-flash"
+            >
+              {filteredProducts.length}
+            </strong>{" "}
+            sản phẩm
+            {currentGroupName ? (
+              <>
+                {" "}
+                trong <strong className="font-semibold text-foreground">{currentGroupName}</strong>
+              </>
+            ) : null}
+          </p>
+        )}
 
       {hasActiveFilters && (
         <div className="flex items-center gap-2 flex-wrap">
@@ -579,6 +613,20 @@ export function StorefrontCatalog({
             </span>
           )}
 
+          {onlyInStock && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-[#10B981]/15 text-[#34D399] border border-[#10B981]/30 animate-chip-in">
+              <span>Chỉ hiện còn hàng</span>
+              <button
+                type="button"
+                onClick={() => setOnlyInStock(false)}
+                aria-label="Bỏ lọc còn hàng"
+                className="hover:text-white transition-colors duration-150 cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </span>
+          )}
+
           {sortBy !== "default" && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-secondary text-foreground border border-border animate-chip-in">
               <span>{sortOptionLabels[sortBy]}</span>
@@ -603,8 +651,45 @@ export function StorefrontCatalog({
           </button>
         </div>
       )}
+
+      {/* Grid / List View Switcher */}
+      {!compactChipsOnly && (
+        <div
+          role="group"
+          aria-label="Chế độ hiển thị"
+          className="inline-flex items-center h-8 p-0.5 rounded-xl bg-[#111B20] border border-[#24353D] shrink-0 ml-auto"
+        >
+          <button
+            type="button"
+            onClick={() => setViewMode("grid")}
+            aria-pressed={viewMode === "grid"}
+            title="Hiển thị dạng lưới"
+            className={`inline-flex items-center justify-center size-7 rounded-[9px] transition-btn cursor-pointer ${
+              viewMode === "grid"
+                ? "bg-[#EAB067] text-[#0E161B] shadow-sm"
+                : "text-[#9BAAB2] hover:text-white"
+            }`}
+          >
+            <LayoutGrid className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("list")}
+            aria-pressed={viewMode === "list"}
+            title="Hiển thị dạng danh sách"
+            className={`inline-flex items-center justify-center size-7 rounded-[9px] transition-btn cursor-pointer ${
+              viewMode === "list"
+                ? "bg-[#EAB067] text-[#0E161B] shadow-sm"
+                : "text-[#9BAAB2] hover:text-white"
+            }`}
+          >
+            <List className="size-3.5" />
+          </button>
+        </div>
+      )}
     </div>
-  )
+    )
+  }
 
   const renderProductGridContent = () => {
     if (products.length === 0) {
@@ -638,13 +723,23 @@ export function StorefrontCatalog({
 
     return (
       <div className="space-y-6">
-        {/* Responsive Grid: 2 cols on mobile for compact browsing, 3 cols on desktop */}
+        {/* Responsive Grid / List View with staggered GPU entrance */}
         <div
-          key={`${selectedGroup}-${priceRange}-${sortBy}-${validPage}`}
-          className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5 items-stretch animate-grid-switch"
+          key={`${selectedGroup}-${priceRange}-${sortBy}-${onlyInStock}-${viewMode}-${validPage}`}
+          className={
+            viewMode === "list"
+              ? "flex flex-col gap-3"
+              : sidebarLayout
+              ? "grid grid-cols-2 gap-3 sm:gap-5 items-stretch"
+              : "grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5 items-stretch"
+          }
         >
-          {paginatedProducts.map((p) => (
-            <div key={`${selectedGroup}-${p.id}`} className="h-full flex flex-col min-w-0">
+          {paginatedProducts.map((p, idx) => (
+            <div
+              key={`${selectedGroup}-${viewMode}-${p.id}`}
+              style={{ "--stagger-delay": `${Math.min(idx, 8) * 35}ms` } as React.CSSProperties}
+              className="h-full flex flex-col min-w-0 catalog-card-enter"
+            >
               <ProductCard
                 id={p.id}
                 name={p.name}
@@ -660,6 +755,8 @@ export function StorefrontCatalog({
                 warrantyTerms={p.warrantyTerms}
                 noticeNotes={p.noticeNotes}
                 variants={p.variants}
+                viewMode={viewMode}
+                onQuickView={() => setQuickViewProduct(p)}
               />
             </div>
           ))}
@@ -737,99 +834,243 @@ export function StorefrontCatalog({
     )
   }
 
-  const renderBuffSpotlightBanner = () => {
+  const renderBuffSpotlightBanner = (alwaysShow = false) => {
     if (!buffSpotlightProduct) return null
-    if (searchQuery.trim() || priceRange !== "all") return null
-    if (selectedGroup !== "all" && selectedGroup !== buffSpotlightProduct.groupId) {
-      return null
+    if (!alwaysShow) {
+      if (searchQuery.trim() || priceRange !== "all") return null
+      if (selectedGroup !== "all" && selectedGroup !== buffSpotlightProduct.groupId) {
+        return null
+      }
     }
 
-    const lowestBuffPrice = getProductLowestPrice(buffSpotlightProduct)
+    const buffVariants = buffSpotlightProduct.variants
+    const activeBuffVariant =
+      buffVariants.find((v) => v.id === selectedBuffVariantId) ||
+      buffVariants.find((v) => v.availableStock > 0) ||
+      buffVariants[0] ||
+      null
+    const displayBuffPrice = activeBuffVariant
+      ? activeBuffVariant.priceCents
+      : getProductLowestPrice(buffSpotlightProduct)
+    const displayBuffCompare = activeBuffVariant?.compareAtPriceCents ?? null
 
     return (
-      <div className="relative overflow-hidden rounded-2xl border border-white/12 bg-[#0E0E12] p-4 sm:p-6 shadow-[0_18px_40px_-20px_rgba(0,0,0,0.85)]">
-        {/* Subtle MotionSites-style matrix grid & warm radial spotlight */}
+      <div className="group/flagship relative overflow-hidden rounded-2xl border border-[#EAB067]/35 bg-[#111B20] p-4 sm:p-6 shadow-[0_20px_48px_-24px_rgba(0,0,0,0.9),0_0_0_1px_rgba(234,176,103,0.08)]">
+        {/* Subtle technical dot-grid + warm amber ambient corner */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.07]"
+          className="pointer-events-none absolute inset-0 opacity-45"
           style={{
             backgroundImage:
-              "linear-gradient(to right, rgba(255,255,255,0.35) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.35) 1px, transparent 1px)",
-            backgroundSize: "24px 24px",
+              "radial-gradient(rgba(234,176,103,0.12) 1px, transparent 1px), radial-gradient(600px circle at 90% 10%, rgba(234,176,103,0.10), transparent 55%)",
+            backgroundSize: "20px 20px, 100% 100%",
           }}
         />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-14 -top-14 size-56 rounded-full bg-primary/18 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/45 to-transparent"
-        />
 
-        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 lg:gap-6">
-          <div className="space-y-2 min-w-0">
+        {/* Kinetic top-edge amber beam */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden"
+        >
+          <div className="flagship-top-beam h-full w-1/3 bg-gradient-to-r from-transparent via-[#EAB067] to-transparent" />
+        </div>
+
+        <div className="relative grid gap-4 lg:grid-cols-12 lg:items-center lg:gap-6">
+          {/* Left Column: Flagship Headline + Live Token Pack Selector */}
+          <div className="lg:col-span-7 space-y-2.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider bg-white/[0.05] text-primary border border-primary/35">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider bg-[#EAB067]/15 text-[#EAB067] border border-[#EAB067]/35">
                 <Zap className="size-3 shrink-0" aria-hidden="true" />
                 <span>Auto API · Bơm 24/7</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">
-                <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] sm:text-[11px] font-semibold bg-[#10B981]/12 text-[#34D399] border border-[#10B981]/30">
+                <span className="size-1.5 rounded-full bg-[#34D399] animate-pulse" aria-hidden="true" />
                 <span>Sẵn sàng tự động</span>
               </span>
-              {lowestBuffPrice > 0 && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold border border-dashed border-primary/45 bg-primary/[0.07] text-[#FFF5EA] tabular-nums">
-                  1B – 31B · Từ {formatPrice(lowestBuffPrice)}
-                </span>
-              )}
+              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#18252B] text-[#9BAAB2] border border-[#24353D]">
+                Xử lý &lt; 30s
+              </span>
             </div>
 
-            <h3 className="font-heading font-bold text-lg sm:text-xl text-white tracking-tight leading-snug">
-              Buff Token{" "}
-              <span className="bg-gradient-to-r from-[#FFF5EA] via-primary to-[#F59E0B] bg-clip-text text-transparent">
-                Muse AI Chính Chủ
-              </span>
-            </h3>
+            <h2 className="font-heading font-bold text-xl sm:text-2xl lg:text-[27px] text-[#F3F6F8] tracking-tight leading-tight">
+              Buff Token <span className="text-[#EAB067]">Muse AI Chính Chủ</span>
+            </h2>
 
-            <p className="text-xs sm:text-[13px] text-white/65 leading-relaxed max-w-2xl">
+            <p className="text-xs sm:text-[13.5px] text-[#9BAAB2] leading-relaxed max-w-2xl">
               Nhập Mã mời Muse AI → Thanh toán VietQR → Tự động đẩy lệnh bơm trực tiếp từ{" "}
-              <strong className="text-white/95 font-medium">1B – 31B Token</strong>, không cần đợi duyệt tay.
+              <strong className="text-[#F3F6F8] font-medium">1B – 31B Token</strong>, không cần đợi duyệt tay.
             </p>
+
+            {/* Interactive Quick-Pack Selector */}
+            {buffVariants.length > 0 && (
+              <div className="pt-1 space-y-1.5">
+                <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#9BAAB2]/80">
+                  Chọn nhanh mốc gói
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {buffVariants.slice(0, 6).map((v) => {
+                    const isSelected = activeBuffVariant?.id === v.id
+                    const isOut = v.availableStock <= 0
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        disabled={isOut}
+                        onClick={() => setSelectedBuffVariantId(v.id)}
+                        className={`h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg text-[11.5px] sm:text-xs font-medium border transition-btn cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95 ${
+                          isSelected
+                            ? "bg-[#EAB067] text-[#0E161B] border-[#EAB067] font-bold shadow-[0_4px_14px_-4px_rgba(234,176,103,0.5)]"
+                            : "bg-[#0B1216] text-[#9BAAB2] border-[#24353D] hover:border-[#EAB067]/45 hover:text-white"
+                        }`}
+                      >
+                        {v.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-            <Button
-              asChild
-              variant="outline"
-              className="w-full sm:w-auto h-10 sm:h-11 px-4 rounded-full text-xs sm:text-sm font-semibold border-white/15 bg-white/[0.04] text-white/90 hover:bg-white/[0.09] hover:border-white/30 active:scale-[0.98] transition-btn"
-            >
-              <Link href="/muse-vip">
-                <Sparkles className="size-4 text-primary shrink-0" strokeWidth={2} />
-                <span>Tạo Acc Chính Chủ</span>
-              </Link>
-            </Button>
+          {/* Right Column: Live Price Box + Prominent CTAs */}
+          <div className="lg:col-span-5">
+            <div className="rounded-xl border border-[#2C404A] bg-[#0B1216]/95 p-3.5 sm:p-4 space-y-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-medium text-[#9BAAB2] truncate">
+                    {activeBuffVariant ? `Gói đang chọn: ${activeBuffVariant.name}` : "Giá khởi điểm tự động"}
+                  </p>
+                  <div
+                    key={activeBuffVariant?.id || "buff-price"}
+                    className="flex items-baseline gap-2 mt-0.5 animate-price-flash"
+                  >
+                    <span className="font-heading font-bold text-xl sm:text-2xl text-[#EAB067] tabular-nums">
+                      {displayBuffPrice > 0 ? formatPrice(displayBuffPrice) : "Liên hệ"}
+                    </span>
+                    {displayBuffCompare && displayBuffCompare > displayBuffPrice && (
+                      <span className="text-xs text-[#9BAAB2]/60 line-through tabular-nums">
+                        {formatPrice(displayBuffCompare)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#18252B] border border-[#24353D] text-[10.5px] font-semibold text-[#F3F6F8]">
+                  <ShieldCheck className="size-3.5 text-[#34D399]" />
+                  <span>VietQR Auto</span>
+                </span>
+              </div>
 
-            <Button
-              asChild
-              className="w-full sm:w-auto h-10 sm:h-11 px-5 rounded-full text-xs sm:text-sm font-bold bg-[#FFF5EA] text-[#0D0D10] hover:bg-white active:scale-[0.98] transition-btn shadow-[0_0_24px_-6px_rgba(255,245,234,0.45)]"
-            >
-              <Link href="/buff-muse">
-                <Zap className="size-4 shrink-0" strokeWidth={2.2} />
-                <span>Buff Token ngay</span>
-                <ArrowRight className="size-4 shrink-0" strokeWidth={2.2} />
-              </Link>
-            </Button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
+                <Button
+                  asChild
+                  className="cta-shimmer w-full h-10 sm:h-11 px-4 rounded-xl text-xs sm:text-sm font-bold bg-[#EAB067] text-[#0E161B] hover:bg-[#F4C483] shadow-[0_8px_22px_-8px_rgba(234,176,103,0.65)] active:scale-[0.98] transition-btn"
+                >
+                  <Link href="/buff-muse">
+                    <Zap className="size-4 shrink-0" strokeWidth={2.2} />
+                    <span>Buff Token ngay</span>
+                    <ArrowRight className="size-4 shrink-0" strokeWidth={2.2} />
+                  </Link>
+                </Button>
+
+                <Button
+                  asChild
+                  variant="outline"
+                  className="w-full h-10 sm:h-11 px-3.5 rounded-xl text-xs sm:text-sm font-semibold border-[#24353D] bg-[#18252B] text-[#F3F6F8] hover:bg-[#1F3038] hover:border-[#EAB067]/40 active:scale-[0.98] transition-btn"
+                >
+                  <Link href="/muse-vip">
+                    <Sparkles className="size-4 text-[#EAB067] shrink-0" strokeWidth={2} />
+                    <span>Tạo Acc Chính Chủ</span>
+                  </Link>
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     )
   }
 
+  const renderAmberDivider = () => (
+    <div className="py-2 sm:py-3" aria-hidden="true">
+      <div className="relative flex items-center justify-center">
+        <div className="absolute inset-x-0 h-px bg-gradient-to-r from-transparent via-[#2C404A] to-transparent" />
+        <div className="pointer-events-none absolute inset-x-[16%] h-px bg-gradient-to-r from-transparent via-[#EAB067]/60 to-transparent" />
+        <div className="relative inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#111B20] border border-[#EAB067]/40 shadow-[0_0_24px_-6px_rgba(234,176,103,0.45)]">
+          <span className="size-1.5 rounded-full bg-[#EAB067] animate-pulse shrink-0" />
+          <span className="text-[10.5px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F3F6F8] select-none">
+            Kho sản phẩm &amp; Gói nâng cấp
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+
+  const renderBrandMarquee = () => (
+    <div className="marquee-container relative overflow-hidden rounded-xl border border-[#24353D] bg-[#0E161B] py-2">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 sm:w-12 bg-gradient-to-r from-[#0E161B] to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 sm:w-12 bg-gradient-to-l from-[#0E161B] to-transparent"
+      />
+      <div className="marquee-track items-center gap-2 pr-2">
+        {[0, 1].map((dup) => (
+          <div key={dup} className="flex items-center gap-2 shrink-0" aria-hidden={dup === 1}>
+            {[
+              { label: "ChatGPT", dot: "#10A37F" },
+              { label: "Claude", dot: "#D97757" },
+              { label: "Gemini", dot: "#4285F4" },
+              { label: "Cursor", dot: "#38BDF8" },
+              { label: "Muse AI", dot: "#6366F1" },
+              { label: "Canva", dot: "#00C4CC" },
+              { label: "YouTube", dot: "#EF4444" },
+              { label: "Netflix", dot: "#E50914" },
+              { label: "Spotify", dot: "#1DB954" },
+              { label: "CapCut", dot: "#EAB067" },
+              { label: "Notion", dot: "#E2E8F0" },
+              { label: "Codex", dot: "#818CF8" },
+            ].map((brand) => {
+              const isBrandActive = searchQuery.trim().toLowerCase() === brand.label.toLowerCase()
+              return (
+                <button
+                  key={`${dup}-${brand.label}`}
+                  type="button"
+                  tabIndex={dup === 1 ? -1 : 0}
+                  onClick={() => {
+                    setSelectedGroup("all")
+                    setSearchQuery(isBrandActive ? "" : brand.label)
+                    document.getElementById("catalog-heading")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  }}
+                  className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-lg border text-[11.5px] font-medium whitespace-nowrap transition-btn cursor-pointer active:scale-95 ${
+                    isBrandActive
+                      ? "bg-[#EAB067]/15 border-[#EAB067]/50 text-[#EAB067]"
+                      : "bg-[#111B20] border-[#24353D] text-[#9BAAB2] hover:text-white hover:border-[#324852] hover:bg-[#18252B]"
+                  }`}
+                >
+                  <span
+                    className="size-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: brand.dot }}
+                    aria-hidden="true"
+                  />
+                  <span>{brand.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+
   return (
-    <section id="products" className="scroll-mt-36 space-y-8">
+    <section id="products" className="scroll-mt-36 space-y-6">
       {sidebarLayout ? (
         <>
+          {renderBuffSpotlightBanner(true)}
+          {renderAmberDivider()}
+
           <div id="catalog-heading" className="scroll-mt-36 space-y-1">
             {title ? (
               <>
@@ -867,28 +1108,51 @@ export function StorefrontCatalog({
             </button>
           </div>
 
-          {/* Sidebar Filters (Linear-style sleek sticky sidebar, collapsible on mobile) */}
+          {/* Sidebar Filters (Matte Dark Pond sticky sidebar, collapsible on mobile) */}
           <aside
             id={`${catalogId}-sidebar-filters`}
-            className={`w-full lg:w-64 shrink-0 lg:sticky lg:top-20 self-start space-y-5 rounded-2xl border border-border/80 bg-card/85 backdrop-blur-sm p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${
+            className={`w-full lg:w-64 shrink-0 lg:sticky lg:top-20 self-start space-y-5 rounded-2xl border border-[#24353D] bg-[#111B20] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${
               isMobileFilterOpen ? "block" : "hidden lg:block"
             }`}
           >
-            <div className="flex items-center justify-between pb-3 border-b border-border/70">
+            <div className="flex items-center justify-between pb-3 border-b border-[#24353D]">
               <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
-                <SlidersHorizontal className="size-4 text-primary" />
+                <SlidersHorizontal className="size-4 text-[#EAB067]" />
                 <span>Bộ lọc</span>
               </h3>
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="text-xs font-semibold text-primary hover:text-caramel-light transition-colors cursor-pointer"
+                  className="text-xs font-semibold text-[#EAB067] hover:text-[#F4C483] transition-colors cursor-pointer"
                 >
                   Đặt lại
                 </button>
               )}
             </div>
+
+            {/* In-Stock Quick Toggle */}
+            <button
+              type="button"
+              onClick={() => setOnlyInStock((prev) => !prev)}
+              aria-pressed={onlyInStock}
+              className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition-btn cursor-pointer ${
+                onlyInStock
+                  ? "bg-[#10B981]/15 border-[#10B981]/45 text-[#34D399]"
+                  : "bg-[#0B1216] border-[#24353D] text-[#9BAAB2] hover:text-white hover:border-[#324852]"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <span
+                  className={`size-1.5 rounded-full ${
+                    onlyInStock ? "bg-[#34D399] animate-pulse" : "bg-[#9BAAB2]/60"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>Chỉ hiện còn hàng</span>
+              </span>
+              <span className="text-[10.5px] opacity-80">{onlyInStock ? "BẬT" : "TẮT"}</span>
+            </button>
 
             {/* Categories */}
             <div className="space-y-1.5">
@@ -1037,10 +1301,10 @@ export function StorefrontCatalog({
             </div>
           </aside>
 
-          {/* Right: Sticky Command-Style Luminous Search + Results + Grid */}
-          <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-5 w-full">
-            <div className="sticky top-16 z-30 -mx-2 px-2 py-2 bg-background/90 backdrop-blur-md">
-              <div className="group relative flex items-center w-full h-10 sm:h-12 rounded-xl sm:rounded-2xl bg-card/95 border border-border/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_8px_20px_-14px_rgba(0,0,0,0.75)] hover:border-border focus-within:border-primary/65 focus-within:bg-card focus-within:shadow-[0_0_0_3px_rgba(230,166,111,0.14),0_12px_28px_-14px_rgba(230,166,111,0.35)] transition-[border-color,background-color,box-shadow] duration-200">
+          {/* Right: Sticky Command-Style Search + Brand Marquee + Results + Grid */}
+          <div className="flex-1 min-w-0 space-y-3.5 sm:space-y-4 w-full">
+            <div className="sticky top-16 z-30 -mx-2 px-2 py-1.5 bg-[#0A1014]/95 backdrop-blur-md">
+              <div className="group relative flex items-center w-full h-10 sm:h-11 rounded-xl bg-[#111B20] border border-[#24353D] shadow-[0_8px_20px_-14px_rgba(0,0,0,0.8)] hover:border-[#324852] focus-within:border-[#EAB067]/75 focus-within:shadow-[0_0_0_2px_rgba(234,176,103,0.16)] transition-[border-color,box-shadow] duration-200">
                 <div className="pl-3 sm:pl-4 pr-2 sm:pr-2.5 flex items-center pointer-events-none">
                   <Search className="size-4 sm:size-[18px] text-muted-foreground group-focus-within:text-primary group-focus-within:scale-105 transition-[color,transform] duration-150" />
                 </div>
@@ -1111,18 +1375,22 @@ export function StorefrontCatalog({
               </div>
             </div>
 
-            {renderBuffSpotlightBanner()}
+            {renderBrandMarquee()}
             {renderResultSummary()}
             {renderProductGridContent()}
           </div>
         </div>
         </>
       ) : (
-        /* Home Editorial Flow: 1) Sticky Search Bar -> 2) Categories & Filters -> 3) Danh sách sản phẩm */
+        /* Home Editorial Flow: 1) Buff Spotlight Banner -> 2) Sticky Search Bar -> 3) Brand Marquee & Filters -> 4) Danh sách sản phẩm */
         <div className="space-y-3 sm:space-y-5">
-          {/* Sticky Command-Style Search Bar (pins right below Header on both PC & Mobile while scrolling) */}
-          <div className="sticky top-16 z-30 -mx-2 px-2 py-2 bg-background/90 backdrop-blur-md">
-            <div className="group relative flex items-center w-full h-10 sm:h-12 rounded-xl sm:rounded-2xl bg-card/95 border border-border/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_8px_20px_-14px_rgba(0,0,0,0.75)] hover:border-border focus-within:border-primary/65 focus-within:bg-card focus-within:shadow-[0_0_0_3px_rgba(230,166,111,0.14),0_12px_28px_-14px_rgba(230,166,111,0.35)] transition-[border-color,background-color,box-shadow] duration-200">
+          {renderBuffSpotlightBanner(true)}
+
+          {renderAmberDivider()}
+
+          {/* Sticky Command-Style Search Bar (solid matte rounded-xl) */}
+          <div className="sticky top-16 z-30 -mx-2 px-2 py-1.5 bg-[#0A1014]/95 backdrop-blur-md">
+            <div className="group relative flex items-center w-full h-10 sm:h-11 rounded-xl bg-[#111B20] border border-[#24353D] shadow-[0_8px_20px_-14px_rgba(0,0,0,0.8)] hover:border-[#324852] focus-within:border-[#EAB067]/75 focus-within:shadow-[0_0_0_2px_rgba(234,176,103,0.16)] transition-[border-color,box-shadow] duration-200">
               <div className="pl-3 sm:pl-4 pr-2 sm:pr-2.5 flex items-center pointer-events-none">
                 <Search className="size-4 sm:size-[18px] text-muted-foreground group-focus-within:text-primary group-focus-within:scale-105 transition-[color,transform] duration-150" />
               </div>
@@ -1194,76 +1462,57 @@ export function StorefrontCatalog({
             </div>
           </div>
 
-          {/* Category Tabs (left) + Price & Sort Controls (right) */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
-              {/* Category Strip with smooth sliding active pill + subtle right fade on mobile */}
-              <div className="relative min-w-0 flex-1">
-                <div
-                  ref={tabListRef}
-                  role="tablist"
-                  aria-label="Danh mục sản phẩm"
-                  className="relative flex items-center gap-1.5 overflow-x-auto pb-0.5 pr-8 lg:pr-0 no-scrollbar"
+          {renderBrandMarquee()}
+
+          {renderFeaturedSection()}
+
+          {/* Kiểu A: Compact 2-Tier Control Bar (Row 1: Title + Count + Filters + View Switcher | Row 2: Full-width Category Tabs) */}
+          <div id="catalog-heading" className="scroll-mt-32 space-y-3 sm:space-y-4">
+            {/* Row 1: Title + Inline Count Badge (left) & Filter + Grid/List Controls (right) */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {title && (
+                  <h2 className="font-heading font-bold text-lg sm:text-2xl tracking-tight text-foreground truncate">
+                    {title}
+                  </h2>
+                )}
+                <span
+                  key={filteredProducts.length}
+                  className="inline-flex items-center h-6 px-2.5 rounded-full bg-[#111B20] border border-[#24353D] text-xs font-semibold text-[#EAB067] tabular-nums shrink-0 animate-price-flash"
                 >
-                  {/* Sliding Caramel Indicator Pill */}
-                  <span
-                    ref={tabIndicatorRef}
-                    aria-hidden="true"
-                    style={{ opacity: 0 }}
-                    className="pointer-events-none absolute left-0 top-0 h-[30px] sm:h-[36px] rounded-full bg-primary shadow-[0_4px_14px_-4px_rgba(230,166,111,0.45)] transition-[transform,width,opacity] duration-[210ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
-                  />
-
-                  <button
-                    type="button"
-                    role="tab"
-                    data-category-tab="all"
-                    aria-selected={selectedGroup === "all"}
-                    onClick={() => setSelectedGroup("all")}
-                    className={`relative z-10 h-[30px] sm:h-[36px] px-2.5 sm:px-3.5 rounded-full text-[11.5px] sm:text-sm font-medium whitespace-nowrap border shrink-0 active:scale-[0.97] transition-btn ${
-                      selectedGroup === "all"
-                        ? "text-primary-foreground border-transparent font-semibold"
-                        : "bg-card text-muted-foreground hover:text-foreground hover:bg-secondary border-border"
-                    }`}
-                  >
-                    Tất cả ({productsWithLiveStock.length})
-                  </button>
-
-                  {activeGroups.map((g) => {
-                    const isSelected = selectedGroup === g.id
-                    return (
-                      <button
-                        key={g.id}
-                        type="button"
-                        role="tab"
-                        data-category-tab={g.id}
-                        aria-selected={isSelected}
-                        onClick={() => setSelectedGroup(g.id)}
-                        className={`relative z-10 h-[30px] sm:h-[36px] px-2.5 sm:px-3.5 rounded-full text-[11.5px] sm:text-sm font-medium whitespace-nowrap border shrink-0 active:scale-[0.97] transition-btn ${
-                          isSelected
-                            ? "text-primary-foreground border-transparent font-semibold"
-                            : "bg-card text-muted-foreground hover:text-foreground hover:bg-secondary border-border"
-                        }`}
-                      >
-                        {g.name} ({g.count})
-                      </button>
-                    )
-                  })}
-                </div>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background via-background/85 to-transparent lg:hidden"
-                />
+                  {filteredProducts.length} gói
+                </span>
               </div>
 
-              {/* Clean Single-Arrow Price & Sort Controls (concise labels so mobile never truncates) */}
-              <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+              {/* Clean Price, Sort, In-Stock & View Switcher Controls */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setOnlyInStock((prev) => !prev)}
+                  aria-pressed={onlyInStock}
+                  className={`inline-flex items-center justify-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl border text-[11.5px] sm:text-sm font-medium transition-btn cursor-pointer whitespace-nowrap ${
+                    onlyInStock
+                      ? "bg-[#10B981]/15 border-[#10B981]/45 text-[#34D399]"
+                      : "bg-[#111B20] border-[#24353D] text-[#9BAAB2] hover:text-white hover:border-[#324852]"
+                  }`}
+                >
+                  <span
+                    className={`size-1.5 rounded-full ${
+                      onlyInStock ? "bg-[#34D399] animate-pulse" : "bg-[#9BAAB2]/60"
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>Còn hàng</span>
+                </button>
+
                 <select
                   value={priceRange}
                   onChange={(e) => setPriceRange(e.target.value as PriceRangeKey)}
                   aria-label="Lọc theo mức giá"
-                  className={`w-full sm:w-auto h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl sm:rounded-full bg-card border text-[11.5px] sm:text-sm leading-normal focus:outline-none focus:border-primary focus:ring-2 focus:ring-ring/30 transition-btn cursor-pointer ${
+                  className={`flex-1 sm:flex-none sm:w-auto h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl bg-[#111B20] border text-[11.5px] sm:text-sm leading-normal focus:outline-none focus:border-[#EAB067] focus:ring-2 focus:ring-ring/30 transition-btn cursor-pointer ${
                     priceRange !== "all"
-                      ? "border-primary/50 text-primary font-medium"
-                      : "border-border hover:border-primary/45 text-foreground"
+                      ? "border-[#EAB067]/60 text-[#EAB067] font-medium"
+                      : "border-[#24353D] hover:border-[#324852] text-[#F3F6F8]"
                   }`}
                 >
                   <option value="all">Giá: Tất cả</option>
@@ -1277,10 +1526,10 @@ export function StorefrontCatalog({
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOptionKey)}
                   aria-label="Sắp xếp sản phẩm"
-                  className={`w-full sm:w-auto h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl sm:rounded-full bg-card border text-[11.5px] sm:text-sm leading-normal focus:outline-none focus:border-primary focus:ring-2 focus:ring-ring/30 transition-btn cursor-pointer ${
+                  className={`flex-1 sm:flex-none sm:w-auto h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl bg-[#111B20] border text-[11.5px] sm:text-sm leading-normal focus:outline-none focus:border-[#EAB067] focus:ring-2 focus:ring-ring/30 transition-btn cursor-pointer ${
                     sortBy !== "default"
-                      ? "border-primary/50 text-primary font-medium"
-                      : "border-border hover:border-primary/45 text-foreground"
+                      ? "border-[#EAB067]/60 text-[#EAB067] font-medium"
+                      : "border-[#24353D] hover:border-[#324852] text-[#F3F6F8]"
                   }`}
                 >
                   <option value="default">Mặc định</option>
@@ -1289,23 +1538,225 @@ export function StorefrontCatalog({
                   <option value="name_asc">Tên A – Z</option>
                   <option value="name_desc">Tên Z – A</option>
                 </select>
+
+                {/* Grid / List View Switcher */}
+                <div
+                  role="group"
+                  aria-label="Chế độ hiển thị"
+                  className="inline-flex items-center h-8 sm:h-9 p-0.5 rounded-xl bg-[#111B20] border border-[#24353D] shrink-0"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("grid")}
+                    aria-pressed={viewMode === "grid"}
+                    title="Hiển thị dạng lưới"
+                    className={`inline-flex items-center justify-center size-7 sm:size-8 rounded-[9px] transition-btn cursor-pointer ${
+                      viewMode === "grid"
+                        ? "bg-[#EAB067] text-[#0E161B] shadow-sm"
+                        : "text-[#9BAAB2] hover:text-white"
+                    }`}
+                  >
+                    <LayoutGrid className="size-3.5 sm:size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("list")}
+                    aria-pressed={viewMode === "list"}
+                    title="Hiển thị dạng danh sách"
+                    className={`inline-flex items-center justify-center size-7 sm:size-8 rounded-[9px] transition-btn cursor-pointer ${
+                      viewMode === "list"
+                        ? "bg-[#EAB067] text-[#0E161B] shadow-sm"
+                        : "text-[#9BAAB2] hover:text-white"
+                    }`}
+                  >
+                    <List className="size-3.5 sm:size-4" />
+                  </button>
+                </div>
               </div>
             </div>
 
-          {renderFeaturedSection()}
+            {/* Row 2: Full-width Category Strip (zero clipping across laptop & desktop) */}
+            <div className="relative min-w-0">
+              <div
+                ref={tabListRef}
+                role="tablist"
+                aria-label="Danh mục sản phẩm"
+                className="relative flex items-center gap-1.5 overflow-x-auto pb-0.5 pr-8 md:pr-0 no-scrollbar"
+              >
+                {/* Sliding Indicator Pill */}
+                <span
+                  ref={tabIndicatorRef}
+                  aria-hidden="true"
+                  style={{ opacity: 0 }}
+                  className="pointer-events-none absolute left-0 top-0 h-[32px] sm:h-[36px] rounded-xl bg-[#EAB067] shadow-[0_4px_14px_-4px_rgba(234,176,103,0.45)] transition-[transform,width,opacity] duration-[210ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                />
 
-          <div id="catalog-heading" className="scroll-mt-32 space-y-3 sm:space-y-5">
-            {title && (
-              <div className="space-y-0.5 sm:space-y-1">
-                <h2 className="font-heading font-bold text-lg sm:text-2xl tracking-tight text-foreground">
-                  {title}
-                </h2>
-                {subtitle && <p className="text-xs sm:text-sm text-muted-foreground">{subtitle}</p>}
+                <button
+                  type="button"
+                  role="tab"
+                  data-category-tab="all"
+                  aria-selected={selectedGroup === "all"}
+                  onClick={() => setSelectedGroup("all")}
+                  className={`relative z-10 h-[32px] sm:h-[36px] px-2.5 sm:px-3.5 rounded-xl text-[11.5px] sm:text-sm font-medium whitespace-nowrap border shrink-0 active:scale-[0.97] transition-btn cursor-pointer ${
+                    selectedGroup === "all"
+                      ? "text-[#0E161B] border-transparent font-bold"
+                      : "bg-[#111B20] text-[#9BAAB2] hover:text-white hover:bg-[#18252B] border-[#24353D]"
+                  }`}
+                >
+                  Tất cả ({productsWithLiveStock.length})
+                </button>
+
+                {activeGroups.map((g) => {
+                  const isSelected = selectedGroup === g.id
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      role="tab"
+                      data-category-tab={g.id}
+                      aria-selected={isSelected}
+                      onClick={() => setSelectedGroup(g.id)}
+                      className={`relative z-10 h-[32px] sm:h-[36px] px-2.5 sm:px-3.5 rounded-xl text-[11.5px] sm:text-sm font-medium whitespace-nowrap border shrink-0 active:scale-[0.97] transition-btn cursor-pointer ${
+                        isSelected
+                          ? "text-[#0E161B] border-transparent font-bold"
+                          : "bg-[#111B20] text-[#9BAAB2] hover:text-white hover:bg-[#18252B] border-[#24353D]"
+                      }`}
+                    >
+                      {g.name} ({g.count})
+                    </button>
+                  )
+                })}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background via-background/85 to-transparent md:hidden"
+              />
+            </div>
+
+            {renderResultSummary(true)}
+            {renderProductGridContent()}
+          </div>
+        </div>
+      )}
+
+      {/* Quick-View Modal for fast variant comparison without leaving the catalog */}
+      {quickViewProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Xem nhanh ${quickViewProduct.name}`}
+          onClick={() => setQuickViewProduct(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#060A0D]/80 backdrop-blur-sm animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-[#24353D] border-t-[#3A525E] bg-[#111B20] p-5 sm:p-6 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.95)] space-y-4 animate-quick-view"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="size-11 rounded-xl bg-[#0A1014] border border-[#24353D] flex items-center justify-center shrink-0 overflow-hidden">
+                  {quickViewProduct.images?.[0] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={quickViewProduct.images[0]}
+                      alt=""
+                      className="size-full object-cover"
+                    />
+                  ) : (
+                    <BrandIcon name={quickViewProduct.name} className="size-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[11px] font-medium text-[#EAB067] uppercase tracking-wider">
+                    {quickViewProduct.groupName}
+                  </span>
+                  <h3 className="font-heading font-bold text-base sm:text-lg text-[#F3F6F8] leading-snug line-clamp-2">
+                    {quickViewProduct.name}
+                  </h3>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setQuickViewProduct(null)}
+                aria-label="Đóng xem nhanh"
+                className="size-8 rounded-lg border border-[#24353D] bg-[#18252B] text-[#9BAAB2] hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+
+            {quickViewProduct.description && (
+              <p className="text-xs text-[#9BAAB2] leading-relaxed line-clamp-3">
+                {quickViewProduct.description.replace(/\*\*/g, "")}
+              </p>
+            )}
+
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BAAB2] block">
+                Các gói hiện có ({quickViewProduct.variants.length})
+              </span>
+              {quickViewProduct.variants.map((v) => {
+                const inStock =
+                  quickViewProduct.deliveryType === "contact" ||
+                  quickViewProduct.fulfillmentType === "buff" ||
+                  v.availableStock > 0
+                return (
+                  <div
+                    key={v.id}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-[#24353D] bg-[#0A1014] text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Check
+                        className={`size-3.5 shrink-0 ${inStock ? "text-[#34D399]" : "text-[#9BAAB2]/40"}`}
+                      />
+                      <span className="font-medium text-[#F3F6F8] truncate">{v.name}</span>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span
+                        className={`text-[10.5px] font-medium ${
+                          inStock ? "text-[#34D399]" : "text-rose-400"
+                        }`}
+                      >
+                        {inStock ? "Còn hàng" : "Hết hàng"}
+                      </span>
+                      <span className="font-bold text-[#EAB067] tabular-nums">
+                        {formatPrice(v.priceCents)}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+            {quickViewProduct.warrantyTerms && (
+              <div className="flex items-start gap-2 rounded-xl border border-[#24353D] bg-[#18252B]/60 p-3 text-[11.5px] text-[#9BAAB2]">
+                <ShieldCheck className="size-4 text-[#EAB067] shrink-0 mt-0.5" />
+                <span className="line-clamp-2">{quickViewProduct.warrantyTerms}</span>
               </div>
             )}
-            {renderBuffSpotlightBanner()}
-            {renderResultSummary()}
-            {renderProductGridContent()}
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-dashed border-[#24353D]">
+              <button
+                type="button"
+                onClick={() => setQuickViewProduct(null)}
+                className="h-10 px-4 rounded-xl border border-[#24353D] bg-[#18252B] text-xs font-medium text-[#F3F6F8] hover:bg-[#1F3038] cursor-pointer"
+              >
+                Đóng
+              </button>
+              <Link
+                href={
+                  quickViewProduct.fulfillmentType === "buff" || quickViewProduct.deliveryType === "buff"
+                    ? "/buff-muse"
+                    : `/product/${quickViewProduct.slug}`
+                }
+                onClick={() => setQuickViewProduct(null)}
+                className="inline-flex items-center gap-1.5 h-10 px-5 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-xs sm:text-sm font-bold text-[#0E161B] transition-btn"
+              >
+                <span>Xem chi tiết &amp; Mua</span>
+                <ArrowRight className="size-4" />
+              </Link>
+            </div>
           </div>
         </div>
       )}

@@ -48,7 +48,7 @@ export default async function OrderLookupPage() {
           </div>
 
           <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Để bảo vệ tài khoản &amp; mã kích hoạt, CAPYGO không hiển thị công khai đơn hàng chỉ dựa vào email.
+            Nhập mã đơn hàng kèm email đã mua (hoặc Mã mời Muse AI đối với đơn Buff không cần email) để mở lại đơn nhanh chóng, bảo mật.
           </p>
         </div>
 

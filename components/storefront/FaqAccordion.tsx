@@ -19,7 +19,7 @@ export function FaqAccordion({ items }: FaqAccordionProps) {
   }
 
   return (
-    <div className="w-full space-y-1">
+    <div className="w-full rounded-2xl border border-[#24353D] bg-[#111B20] p-1.5 sm:p-2 space-y-1">
       {items.map((item, idx) => {
         const isOpen = openIndex === idx
         const questionId = `faq-q-${idx}`
@@ -42,11 +42,11 @@ export function FaqAccordion({ items }: FaqAccordionProps) {
               }`}
             />
 
-            {/* Subtle bottom hairline separator for closed rows */}
+            {/* Subtle dashed hairline separator for closed rows */}
             {!isOpen && idx < items.length - 1 && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-4 bottom-0 h-px bg-border/60"
+                className="pointer-events-none absolute inset-x-4 bottom-0 border-b border-dashed border-white/10"
               />
             )}
 
@@ -74,7 +74,7 @@ export function FaqAccordion({ items }: FaqAccordionProps) {
                   aria-hidden="true"
                   className={`relative inline-flex size-7 sm:size-8 items-center justify-center rounded-full border shrink-0 transition-[background-color,border-color,transform,box-shadow] duration-200 ${
                     isOpen
-                      ? "bg-primary/15 border-primary/45 shadow-[0_0_14px_-4px_rgba(230,166,111,0.55)]"
+                      ? "bg-[#EAB067]/15 border-[#EAB067]/45 shadow-[0_0_14px_-4px_rgba(234,176,103,0.4)]"
                       : "bg-card/80 border-border/80 group-hover:border-primary/45 group-hover:bg-secondary/80 group-hover:scale-105"
                   }`}
                 >

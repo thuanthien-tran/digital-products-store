@@ -292,11 +292,8 @@ export function BuffMuseClient({
             <span>Auto API · Tự động 24/7</span>
           </span>
 
-          <h1 className="font-heading font-bold text-2xl sm:text-4xl tracking-tight leading-[1.12] text-white">
-            Buff Token{" "}
-            <span className="bg-gradient-to-r from-[#FFF5EA] via-primary to-[#F59E0B] bg-clip-text text-transparent">
-              Muse AI
-            </span>
+          <h1 className="font-heading font-bold text-2xl sm:text-4xl tracking-tight leading-[1.12] text-[#F3F6F8]">
+            Buff Token <span className="text-[#EAB067]">Muse AI</span>
           </h1>
 
           <p className="text-xs sm:text-sm text-white/65 leading-relaxed">
@@ -355,10 +352,10 @@ export function BuffMuseClient({
         </div>
       </aside>
 
-      {/* Right Column: Elevated Checkout Card */}
+      {/* Right Column: Solid Matte Checkout Card */}
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-7 relative overflow-hidden rounded-2xl sm:rounded-3xl border border-white/12 bg-[#131317] p-4 sm:p-6 space-y-5 shadow-[0_24px_48px_-24px_rgba(0,0,0,0.85)]"
+        className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-[#24353D] bg-[#111B20] p-4 sm:p-6 space-y-5 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.85)]"
       >
         <div
           aria-hidden="true"
@@ -489,14 +486,14 @@ export function BuffMuseClient({
                   onClick={() => handleSelectPreset(amountB)}
                   className={`relative text-left p-3 rounded-xl border transition-ui active:scale-[0.97] ${
                     isSystemBlocked
-                      ? "border-white/5 bg-[#0B0B0E]/40 opacity-50 cursor-not-allowed"
+                      ? "border-[#24353D]/50 bg-[#0A1014]/60 opacity-50 cursor-not-allowed"
                       : isSelected
-                      ? "border-primary/80 bg-white/[0.07] shadow-[0_0_0_1px_rgba(230,166,111,0.35)] cursor-pointer"
-                      : "border-white/10 bg-[#0B0B0E]/75 hover:border-white/25 hover:bg-white/[0.04] cursor-pointer"
+                      ? "border-[#EAB067] bg-[#18252B] shadow-[0_0_0_1px_rgba(234,176,103,0.35)] cursor-pointer"
+                      : "border-[#24353D] bg-[#0A1014] hover:border-[#364E59] hover:bg-[#18252B]/70 cursor-pointer"
                   }`}
                 >
                   {amountB === 10 && (
-                    <span className="absolute -top-2 right-2 px-2 py-0.5 rounded-full text-[9.5px] font-bold bg-gradient-to-r from-[#FFF5EA] to-primary text-[#0D0D10] shadow-sm">
+                    <span className="absolute -top-2 right-2 px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-[#EAB067] text-[#0E161B] shadow-sm">
                       Phổ biến
                     </span>
                   )}
@@ -522,10 +519,10 @@ export function BuffMuseClient({
               onClick={handleEnableCustom}
               className={`relative text-left p-3 rounded-xl border transition-ui active:scale-[0.97] ${
                 isSystemBlocked
-                  ? "border-white/5 bg-[#0B0B0E]/40 opacity-50 cursor-not-allowed"
+                  ? "border-[#24353D]/50 bg-[#0A1014]/60 opacity-50 cursor-not-allowed"
                   : selectionMode === "custom"
-                  ? "border-primary/80 bg-white/[0.07] shadow-[0_0_0_1px_rgba(230,166,111,0.35)] cursor-pointer"
-                  : "border-white/10 bg-[#0B0B0E]/75 hover:border-white/25 hover:bg-white/[0.04] cursor-pointer"
+                  ? "border-[#EAB067] bg-[#18252B] shadow-[0_0_0_1px_rgba(234,176,103,0.35)] cursor-pointer"
+                  : "border-[#24353D] bg-[#0A1014] hover:border-[#364E59] hover:bg-[#18252B]/70 cursor-pointer"
               }`}
             >
               <div className="flex items-center gap-1.5 mb-1">
@@ -730,7 +727,7 @@ export function BuffMuseClient({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-12 rounded-xl bg-[#FFF5EA] hover:bg-white text-[#0D0D10] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-btn disabled:opacity-60 cursor-pointer shadow-[0_0_24px_-6px_rgba(255,245,234,0.45)]"
+              className="w-full h-12 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-[#0E161B] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-btn disabled:opacity-60 cursor-pointer"
             >
               {submitting ? (
                 <>

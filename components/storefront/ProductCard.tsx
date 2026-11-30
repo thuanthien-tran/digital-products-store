@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { PriceDisplay } from "@/components/ui/price-display"
 import { calculateProductPricing, type PricingVariant } from "@/lib/pricing"
 import { BrandIcon } from "@/components/storefront/BrandIcons"
-import { ArrowRight, AlertCircle, Info, X, MessageCircle, ShieldCheck, Zap, Sparkles } from "lucide-react"
+import { ArrowRight, AlertCircle, Info, X, MessageCircle, ShieldCheck, Zap, Sparkles, Eye } from "lucide-react"
 
 export interface ProductCardVariant extends PricingVariant {
   id: string
@@ -36,9 +36,37 @@ export interface ProductCardProps {
   className?: string
   priority?: boolean
   featured?: boolean
+  viewMode?: "grid" | "list"
+  onQuickView?: () => void
 }
 
 const ZALO_PHONE = (process.env.NEXT_PUBLIC_ZALO_PHONE_1 || "0356970964").replace(/\D/g, "")
+
+function detectBrandAmbientRgb(name: string): string {
+  const l = name.toLowerCase()
+  if (l.includes("chatgpt") || l.includes("openai") || l.includes("codex")) return "16, 163, 127"
+  if (l.includes("claude")) return "217, 119, 87"
+  if (l.includes("gemini")) return "79, 134, 247"
+  if (l.includes("youtube")) return "239, 68, 68"
+  if (l.includes("canva") || l.includes("capcut")) return "34, 211, 238"
+  if (l.includes("cursor") || l.includes("supergrok") || l.includes("grok")) return "129, 140, 248"
+  return "234, 176, 103"
+}
+
+function compactVariantLabel(raw: string): string {
+  const bMatch = raw.match(/(\d+\s*B)\b/i)
+  if (bMatch) return bMatch[1].toUpperCase().replace(/\s+/g, "")
+  const durMatch = raw.match(/(\d+\s*(?:ngày|ngay|tháng|thang|năm|nam|days?|months?|years?))/i)
+  if (durMatch) {
+    return durMatch[1]
+      .replace(/ngày|ngay|days?/i, "N")
+      .replace(/tháng|thang|months?/i, "T")
+      .replace(/năm|nam|years?/i, "Y")
+      .replace(/\s+/g, "")
+  }
+  const clean = raw.replace(/\([^)]*\)/g, "").trim()
+  return clean.length > 14 ? `${clean.slice(0, 12).trim()}…` : clean
+}
 
 /**
  * Category color accent — applied ONLY to small label badge & icon placeholder.
@@ -262,9 +290,15 @@ export function ProductCard({
   variants = [],
   className = "",
   featured = false,
+  viewMode = "grid",
+  onQuickView,
 }: ProductCardProps) {
   const [imgError, setImgError] = useState(false)
   const [popoverOpen, setPopoverOpen] = useState(false)
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(() => {
+    const firstInStock = variants.find((v) => v.availableStock > 0)
+    return firstInStock?.id || variants[0]?.id || null
+  })
   const popoverRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const cardRef = useRef<HTMLElement>(null)
@@ -306,15 +340,26 @@ export function ProductCard({
 
   const pricing = calculateProductPricing(variants, statusOverride)
   const categoryAccent = getCategoryAccent(groupName)
+  const brandAmbientRgb = detectBrandAmbientRgb(name)
   const hasDistinctPrices = new Set(variants.map((v) => v.priceCents)).size > 1
+  const activeInlineVariant =
+    variants.find((v) => v.id === selectedVariantId) ||
+    variants.find((v) => v.availableStock > 0) ||
+    variants[0] ||
+    null
+  const isContactOnly = deliveryType === "contact"
+  const isBuffProduct = fulfillmentType === "buff" || deliveryType === "buff"
+  const displayPriceCents = activeInlineVariant ? activeInlineVariant.priceCents : pricing.lowestPrice
+  const displayCompareCents = activeInlineVariant
+    ? activeInlineVariant.compareAtPriceCents
+    : pricing.comparePrice
+  const showInlineVariants = !isContactOnly && !pricing.isOutOfStock && variants.length > 1 && !isBuffProduct
 
   const primaryImage =
     !imgError && images && images.length > 0 && images[0]?.trim()
       ? images[0].trim()
       : null
 
-  const isContactOnly = deliveryType === "contact"
-  const isBuffProduct = fulfillmentType === "buff" || deliveryType === "buff"
   const targetHref = isBuffProduct ? "/buff-muse" : `/product/${slug}`
   const usageMode = detectUsageMode(name, deliveryType)
   const duration = detectSingleDuration(name, variants, pricing.hasMultipleVariants)
@@ -370,19 +415,183 @@ export function ProductCard({
     .filter(Boolean)
     .join(" · ")
 
+  if (viewMode === "list") {
+    return (
+      <article
+        ref={cardRef}
+        onPointerMove={handleCardPointerMove}
+        onPointerLeave={handleCardPointerLeave}
+        className={`group relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border bg-[#111B20] p-3.5 sm:p-4 transition-card ${
+          pricing.isOutOfStock && !isContactOnly
+            ? "border-[#24353D]/70 opacity-85"
+            : isBuffProduct
+            ? "border-[#EAB067]/50 hover:border-[#EAB067]/85"
+            : "border-[#24353D] hover:border-[#364E59]"
+        } ${className}`}
+      >
+        <div ref={borderGlowRef} aria-hidden="true" style={{ opacity: 0 }} className="card-border-glow z-20" />
+
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <Link
+            href={targetHref}
+            className="relative w-20 sm:w-24 h-14 sm:h-16 rounded-xl border border-[#24353D] bg-[#0A1014] overflow-hidden shrink-0 flex items-center justify-center p-1"
+            tabIndex={-1}
+          >
+            {primaryImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={primaryImage}
+                alt=""
+                className="w-full h-full object-contain rounded-lg"
+                onError={() => setImgError(true)}
+                loading="lazy"
+              />
+            ) : (
+              <BrandIcon name={name} className="size-6" />
+            )}
+          </Link>
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border ${categoryAccent.badge}`}>
+                <span className={`size-1.5 rounded-full ${categoryAccent.dot}`} />
+                <span>{groupName}</span>
+              </span>
+              {isBuffProduct && !pricing.isOutOfStock ? (
+                <span className="text-[10.5px] font-semibold text-[#34D399]">• Sẵn sàng bơm</span>
+              ) : pricing.isOutOfStock && !isContactOnly ? (
+                <span className="text-[10.5px] font-medium text-rose-300/90">• Hết hàng</span>
+              ) : (
+                <span className="text-[10.5px] font-medium text-[#34D399]">• Còn hàng</span>
+              )}
+            </div>
+
+            <Link href={targetHref} className="block group/title">
+              <h3 className="font-sans font-semibold text-sm sm:text-base text-[#F3F6F8] group-hover/title:text-[#EAB067] transition-colors truncate">
+                {name}
+              </h3>
+            </Link>
+
+            {showInlineVariants ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {variants.slice(0, 4).map((v) => {
+                  const isActiveVar = activeInlineVariant?.id === v.id
+                  const isVarOut = v.availableStock <= 0
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      disabled={isVarOut}
+                      onClick={() => setSelectedVariantId(v.id)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium border transition-btn cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        isActiveVar
+                          ? "bg-[#EAB067] text-[#0E161B] border-[#EAB067] font-bold"
+                          : "bg-[#0A1014] text-[#9BAAB2] border-[#24353D] hover:border-[#3A525E] hover:text-white"
+                      }`}
+                    >
+                      {compactVariantLabel(v.name)}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              (shortBenefit || metaLine) && (
+                <p className="text-xs text-[#9BAAB2] truncate">{shortBenefit || metaLine}</p>
+              )
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-dashed border-[#24353D] shrink-0">
+          <div key={activeInlineVariant?.id || "list-price"} className="animate-price-flash">
+            <PriceDisplay
+              priceCents={displayPriceCents}
+              compareAtPriceCents={displayCompareCents}
+              prefix={!showInlineVariants && hasDistinctPrices ? "Từ" : undefined}
+              size="sm"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {onQuickView && (
+              <button
+                type="button"
+                onClick={onQuickView}
+                aria-label={`Xem nhanh ${name}`}
+                className="size-9 rounded-xl border border-[#24353D] bg-[#18252B] text-[#9BAAB2] hover:text-[#EAB067] hover:border-[#EAB067]/50 flex items-center justify-center transition-btn cursor-pointer"
+              >
+                <Eye className="size-4" />
+              </button>
+            )}
+            {isContactOnly ? (
+              <Button
+                asChild
+                variant="outline"
+                className="h-9 px-3.5 rounded-xl text-xs font-semibold border-border hover:border-primary/50 hover:bg-secondary text-foreground transition-btn shrink-0"
+              >
+                <a
+                  href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(
+                    `Chào shop CapyGo, mình cần tư vấn đặt mua gói: ${name}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Liên hệ Zalo tư vấn mua ${name}`}
+                >
+                  <MessageCircle className="size-3.5 text-primary" />
+                  <span>Liên hệ</span>
+                </a>
+              </Button>
+            ) : pricing.isOutOfStock ? (
+              <Button
+                asChild
+                variant="outline"
+                className="h-9 px-3.5 rounded-xl text-xs font-medium border-border/80 text-muted-foreground hover:text-foreground hover:bg-secondary transition-btn shrink-0"
+              >
+                <a
+                  href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(
+                    `Chào shop CapyGo, mình muốn hỏi khi nào có hàng gói: ${name}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Liên hệ Zalo hỏi hàng ${name}`}
+                >
+                  <span>Hỏi hàng</span>
+                </a>
+              </Button>
+            ) : (
+              <Button
+                asChild
+                className={
+                  isBuffProduct || featured
+                    ? "h-9 px-4 rounded-xl text-xs font-bold bg-[#EAB067] text-[#0E161B] hover:bg-[#F4C483]"
+                    : "h-9 px-4 rounded-xl text-xs font-semibold bg-[#18252B] text-[#F3F6F8] border border-[#24353D] hover:bg-[#EAB067] hover:text-[#0E161B] hover:border-transparent"
+                }
+              >
+                <Link href={targetHref}>
+                  <span>{isBuffProduct ? "Buff ngay" : "Chọn gói"}</span>
+                  <ArrowRight className="size-3.5" />
+                </Link>
+              </Button>
+            )}
+          </div>
+        </div>
+      </article>
+    )
+  }
+
   return (
     <article
       ref={cardRef}
       onPointerMove={handleCardPointerMove}
       onPointerLeave={handleCardPointerLeave}
-      className={`group relative flex flex-col justify-between h-full rounded-2xl border bg-card transition-card ${
+      className={`group relative flex flex-col justify-between h-full rounded-2xl border bg-[#111B20] transition-card ${
         pricing.isOutOfStock && !isContactOnly
-          ? "border-border/80 opacity-90 hover:border-border"
+          ? "border-[#24353D]/70 opacity-85 hover:border-[#24353D]"
           : isBuffProduct
-          ? "border-primary/55 hover:border-primary/85 shadow-[0_8px_28px_-12px_rgba(230,166,111,0.26)] hover:shadow-[0_20px_42px_-16px_rgba(230,166,111,0.38)]"
+          ? "border-[#EAB067]/50 hover:border-[#EAB067]/85 shadow-[0_10px_28px_-14px_rgba(234,176,103,0.2)]"
           : featured
-          ? "border-primary/45 hover:border-primary/80 shadow-[0_8px_28px_-12px_rgba(230,166,111,0.22)] hover:shadow-[0_20px_42px_-16px_rgba(230,166,111,0.34)]"
-          : "border-border hover:border-primary/40 hover:shadow-[0_18px_40px_-18px_rgba(230,166,111,0.28)]"
+          ? "border-[#EAB067]/40 hover:border-[#EAB067]/75 shadow-[0_10px_28px_-14px_rgba(0,0,0,0.75)]"
+          : "border-[#24353D] hover:border-[#364E59] hover:shadow-[0_16px_36px_-18px_rgba(0,0,0,0.85)]"
       } ${className}`}
     >
       {/* 1px Cursor-Tracking Caramel Border Glow Ring (desktop pointer: fine) */}
@@ -402,8 +611,7 @@ export function ProductCard({
           ref={spotlightRef}
           style={{
             opacity: 0,
-            background:
-              "radial-gradient(300px circle at var(--card-x, 50%) var(--card-y, 50%), rgba(242, 188, 142, 0.22), rgba(230, 166, 111, 0.06) 45%, transparent 72%)",
+            background: `radial-gradient(280px circle at var(--card-x, 50%) var(--card-y, 50%), rgba(${brandAmbientRgb}, 0.16), rgba(24, 37, 43, 0.25) 45%, transparent 72%)`,
           }}
           className="absolute inset-0 transition-opacity duration-200"
         />
@@ -415,8 +623,8 @@ export function ProductCard({
           <div
             className={`relative aspect-[16/9] w-full overflow-hidden rounded-xl border ${
               (featured || isBuffProduct) && !pricing.isOutOfStock
-                ? "bg-background border-primary/35"
-                : "bg-background border-border/70"
+                ? "bg-[#0A1014] border-[#EAB067]/35"
+                : "bg-[#0A1014] border-[#24353D]"
             }`}
           >
             <Link
@@ -430,39 +638,76 @@ export function ProductCard({
                 <img
                   src={primaryImage}
                   alt=""
-                  className="w-full h-full object-cover transition-transform duration-[180ms] ease-out group-hover:scale-[1.02]"
+                  className="w-full h-full object-cover transition-transform duration-[220ms] ease-out group-hover:scale-[1.03]"
                   onError={() => setImgError(true)}
                   loading="lazy"
                 />
               ) : (
-                <div className="w-full h-full flex items-center justify-center p-3 sm:p-4">
+                <div className="relative w-full h-full flex flex-col items-center justify-center gap-1.5 p-3 sm:p-4 bg-gradient-to-br from-[#142026] via-[#0E171C] to-[#0A1014]">
                   <div
-                    className={`size-10 sm:size-12 rounded-xl flex items-center justify-center border ${categoryAccent.iconBg}`}
+                    className={`size-11 sm:size-13 rounded-xl flex items-center justify-center border shadow-inner ${categoryAccent.iconBg}`}
                   >
                     <BrandIcon name={name} className="size-5 sm:size-6" />
                   </div>
+                  <span className="text-[10px] font-medium text-[#9BAAB2] tracking-wide uppercase">
+                    {groupName}
+                  </span>
                 </div>
               )}
             </Link>
+
+            {/* Soft inner vignette so bright third-party logos sit recessed in dark frame */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 shadow-[inset_0_0_24px_rgba(10,16,20,0.35)]"
+            />
 
             {/* Diagonal Glass Sheen Sweep on Hover */}
             <div aria-hidden="true" className="card-media-sheen" />
 
             {/* Subtle Category Label (top-left) */}
             <span
-              className={`absolute top-1.5 left-1.5 sm:top-2 sm:left-2 inline-flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md border bg-card/90 backdrop-blur-xs ${categoryAccent.badge} pointer-events-none`}
+              className={`absolute top-1.5 left-1.5 sm:top-2 sm:left-2 inline-flex items-center gap-1 sm:gap-1.5 text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md border bg-[#0A1014]/90 backdrop-blur-xs ${categoryAccent.badge} pointer-events-none`}
             >
               <span className={`size-1.5 rounded-full shrink-0 ${categoryAccent.dot}`} aria-hidden="true" />
               <span className="max-w-[92px] sm:max-w-[130px] truncate">{groupName}</span>
             </span>
 
             {/* Buff Auto-API Highlight Badge (top-right) */}
-            {isBuffProduct && !pricing.isOutOfStock && (
-              <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 inline-flex items-center gap-1 text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wide px-1.5 sm:px-2 py-0.5 rounded-md border border-primary/45 bg-[#241911]/90 text-primary shadow-sm backdrop-blur-xs pointer-events-none">
-                <Zap className="size-2.5 sm:size-3 text-primary shrink-0" aria-hidden="true" />
+            {isBuffProduct && !pricing.isOutOfStock ? (
+              <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 inline-flex items-center gap-1 text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wide px-1.5 sm:px-2 py-0.5 rounded-md border border-[#EAB067]/45 bg-[#0E161B]/95 text-[#EAB067] shadow-sm pointer-events-none">
+                <Zap className="size-2.5 sm:size-3 text-[#EAB067] shrink-0" aria-hidden="true" />
                 <span>AUTO API 24/7</span>
               </span>
+            ) : (
+              onQuickView && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    onQuickView()
+                  }}
+                  aria-label={`Xem nhanh ${name}`}
+                  title={`Xem nhanh ${name}`}
+                  className="hidden sm:inline-flex items-center gap-1 absolute top-2 right-2 px-2 py-1 rounded-md border border-[#24353D] bg-[#0A1014]/90 text-[10.5px] font-medium text-[#F3F6F8] opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 hover:border-[#EAB067]/60 hover:text-[#EAB067] transition-all duration-150 cursor-pointer z-20"
+                >
+                  <Eye className="size-3" />
+                  <span>Xem nhanh</span>
+                </button>
+              )
             )}
+
+            {/* Slide-up Quick-Peek Metadata Bar on Hover */}
+            <div
+              aria-hidden="true"
+              className="hidden sm:flex pointer-events-none absolute inset-x-0 bottom-0 items-center justify-between px-2.5 py-1.5 bg-gradient-to-t from-[#0A1014]/95 via-[#0A1014]/80 to-transparent translate-y-full group-hover:translate-y-0 transition-transform duration-200 ease-out text-[10.5px] text-[#EAB067] font-medium"
+            >
+              <span className="truncate">{metaLine || "Giao dịch tự động"}</span>
+              <span className="shrink-0 text-[#F3F6F8]/80">
+                {pricing.hasMultipleVariants ? `${variants.length} gói` : "Chi tiết →"}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -479,17 +724,45 @@ export function ProductCard({
             </h3>
           </Link>
 
-          {/* Short Benefit (1 clean line — shown on sm+ so 2-col mobile cards stay crisp) */}
-          {shortBenefit && (
-            <p className="hidden sm:block text-xs text-muted-foreground/90 leading-snug line-clamp-1">
-              {shortBenefit}
-            </p>
+          {/* Single clean metadata/benefit line OR Inline Variant Switcher for instant realtime price preview */}
+          {showInlineVariants ? (
+            <div className="hidden sm:flex flex-wrap items-center gap-1 pt-0.5">
+              {variants.slice(0, 3).map((v) => {
+                const isActiveVar = activeInlineVariant?.id === v.id
+                const isVarOut = v.availableStock <= 0
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    disabled={isVarOut}
+                    onClick={() => setSelectedVariantId(v.id)}
+                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-medium border transition-btn cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      isActiveVar
+                        ? "bg-[#EAB067]/18 text-[#EAB067] border-[#EAB067]/60 font-semibold"
+                        : "bg-[#0A1014] text-[#9BAAB2] border-[#24353D] hover:border-[#3A525E] hover:text-white"
+                    }`}
+                  >
+                    {compactVariantLabel(v.name)}
+                  </button>
+                )
+              })}
+              {variants.length > 3 && onQuickView && (
+                <button
+                  type="button"
+                  onClick={onQuickView}
+                  className="px-1.5 py-0.5 rounded-md text-[10px] font-medium text-[#9BAAB2] hover:text-[#EAB067] cursor-pointer"
+                >
+                  +{variants.length - 3}
+                </button>
+              )}
+            </div>
+          ) : (
+            (shortBenefit || metaLine) && (
+              <p className="hidden sm:block text-xs text-white/55 leading-snug line-clamp-1">
+                {shortBenefit || metaLine}
+              </p>
+            )
           )}
-
-          {/* Duration · Delivery / Usage Mode (hidden on narrow 2-col mobile for cleaner cards) */}
-          <p className="hidden sm:block text-xs text-muted-foreground leading-snug truncate pt-0.5">
-            {metaLine}
-          </p>
 
           {/* Warranty & Stock Status Row */}
           <div className="relative flex items-center justify-between gap-2 pt-0.5 sm:pt-1 mt-auto">
@@ -589,13 +862,16 @@ export function ProductCard({
         </div>
       </div>
 
-      {/* 3. Footer: Single-line price + full-width button on mobile, horizontal on sm+ */}
-      <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 border-t border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
-        <div className="min-w-0 h-5 sm:h-auto flex items-center">
+      {/* 3. Footer: Single-line price + crisp pill CTA separated by subtle dashed divider */}
+      <div className="px-2.5 py-2.5 sm:px-4 sm:py-3 border-t border-dashed border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+        <div
+          key={activeInlineVariant?.id || "grid-price"}
+          className="min-w-0 h-5 sm:h-auto flex items-center animate-price-flash"
+        >
           <PriceDisplay
-            priceCents={pricing.lowestPrice}
-            compareAtPriceCents={pricing.comparePrice}
-            prefix={hasDistinctPrices ? "Từ" : undefined}
+            priceCents={displayPriceCents}
+            compareAtPriceCents={displayCompareCents}
+            prefix={!showInlineVariants && hasDistinctPrices ? "Từ" : undefined}
             size="sm"
           />
         </div>
@@ -642,8 +918,8 @@ export function ProductCard({
             variant={featured || isBuffProduct ? "default" : "secondary"}
             className={
               featured || isBuffProduct
-                ? "w-full sm:w-auto h-8 sm:h-9 px-3 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-primary text-primary-foreground hover:bg-caramel-light transition-btn shrink-0"
-                : "w-full sm:w-auto h-8 sm:h-9 px-3 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-secondary text-foreground border border-border hover:border-primary/50 hover:bg-primary hover:text-primary-foreground transition-btn shrink-0"
+                ? "w-full sm:w-auto h-8 sm:h-9 px-3.5 sm:px-4 rounded-xl text-[11px] sm:text-xs font-bold bg-[#EAB067] text-[#0E161B] hover:bg-[#F4C483] transition-btn shrink-0"
+                : "w-full sm:w-auto h-8 sm:h-9 px-3.5 sm:px-4 rounded-xl text-[11px] sm:text-xs font-semibold bg-[#18252B] text-[#F3F6F8] border border-[#24353D] hover:border-transparent hover:bg-[#EAB067] hover:text-[#0E161B] transition-btn shrink-0"
             }
           >
             <Link href={targetHref}>
