@@ -491,3 +491,16 @@ model KtvChatMessage {
 
   @@index([createdAt])
 }
+
+model PaymentGatewayConfig {
+  id                       String   @id @default("default")
+  activeProvider           String   @default("sepay")
+  bankCode                 String   @default("MB")
+  accountNumber            String   @default("")
+  accountName              String   @default("")
+  timoGmail                String   @default("")
+  timoAppPasswordEncrypted String   @default("")
+  timoSenderDomains        String   @default("timo.vn")
+  requireAuthPass          Int      @default(1)
+  updatedAt                DateTime @default(now())
+}
