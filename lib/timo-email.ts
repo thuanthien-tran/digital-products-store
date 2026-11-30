@@ -1,5 +1,5 @@
 import crypto from "crypto"
-import { ImapFlow } from "imapflow"
+import tls from "tls"
 import { prisma } from "./db"
 import { fulfillOrder, syncBuffFulfillmentsForOrder } from "./fulfillment"
 import { redeemCouponReservation } from "./coupon-service"
@@ -17,6 +17,12 @@ export interface TimoParsedTransaction {
   authVerified: boolean
 }
 
+export interface ImapFetchedRawMessage {
+  uid: number
+  internalDate?: Date
+  rawSource: string
+}
+
 interface TimoCache {
   cacheKey: string
   timestamp: number
@@ -26,6 +32,229 @@ interface TimoCache {
 let inMemoryCache: TimoCache | null = null
 let inFlightFetch: Promise<TimoParsedTransaction[]> | null = null
 const CACHE_TTL_MS = 6000
+
+const IMAP_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+] as const
+
+function formatImapDate(d: Date): string {
+  const day = String(d.getUTCDate()).padStart(2, "0")
+  const mon = IMAP_MONTHS[d.getUTCMonth()]
+  const year = d.getUTCFullYear()
+  return `${day}-${mon}-${year}`
+}
+
+function escapeImapString(val: string): string {
+  return `"${val.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+}
+
+/**
+ * Literal-aware RFC 3501 completion check:
+ * Scans lines while honoring `{N}\r\n<N bytes>` literals until `<TAG> (OK|NO|BAD)`.
+ */
+function findTaggedResponseEnd(buf: Buffer, tag: string): { endPos: number; statusLine: string } | null {
+  let pos = 0
+  const prefix = `${tag} `
+
+  while (pos < buf.length) {
+    const crlf = buf.indexOf("\r\n", pos)
+    if (crlf === -1) return null
+
+    const line = buf.slice(pos, crlf).toString("latin1")
+    pos = crlf + 2
+
+    if (line.startsWith(prefix)) {
+      return { endPos: pos, statusLine: line }
+    }
+
+    const litMatch = line.match(/\{(\d+)\}$/)
+    if (litMatch) {
+      const litLen = parseInt(litMatch[1], 10)
+      if (pos + litLen > buf.length) return null
+      pos += litLen
+    }
+  }
+
+  return null
+}
+
+/**
+ * Parses literal-aware `UID FETCH ... (UID INTERNALDATE BODY.PEEK[])` response buffer.
+ * Supports Gmail sending UID/INTERNALDATE either before or after the BODY[] literal.
+ */
+export function extractFetchedMessagesFromImapBuffer(rawBuf: Buffer): ImapFetchedRawMessage[] {
+  const messages: ImapFetchedRawMessage[] = []
+  let pos = 0
+  let current: { uid: number; internalDate?: Date; rawSource: string } | null = null
+
+  while (pos < rawBuf.length) {
+    const crlf = rawBuf.indexOf("\r\n", pos)
+    if (crlf === -1) break
+
+    const line = rawBuf.slice(pos, crlf).toString("latin1")
+    pos = crlf + 2
+
+    const isFetchStart = /^\*\s+\d+\s+FETCH\s+\(/i.test(line)
+    if (isFetchStart) {
+      if (current && current.rawSource) {
+        messages.push(current)
+      }
+      current = { uid: 0, rawSource: "" }
+    }
+
+    if (current) {
+      const uidMatch = line.match(/\bUID\s+(\d+)/i)
+      if (uidMatch) {
+        current.uid = parseInt(uidMatch[1], 10)
+      }
+      const dateMatch = line.match(/\bINTERNALDATE\s+"([^"]+)"/i)
+      if (dateMatch) {
+        const parsedD = new Date(dateMatch[1])
+        if (!Number.isNaN(parsedD.getTime())) {
+          current.internalDate = parsedD
+        }
+      }
+    }
+
+    const litMatch = line.match(/\{(\d+)\}$/)
+    if (litMatch) {
+      const litLen = parseInt(litMatch[1], 10)
+      if (pos + litLen > rawBuf.length) break
+      const litBuf = rawBuf.slice(pos, pos + litLen)
+      pos += litLen
+      if (current && /BODY\[\]/i.test(line)) {
+        current.rawSource = litBuf.toString("utf8")
+      }
+    } else if (current && line.trim() === ")" && current.rawSource) {
+      messages.push(current)
+      current = null
+    }
+  }
+
+  if (current && current.rawSource) {
+    messages.push(current)
+  }
+
+  return messages
+}
+
+class NativeTlsImapClient {
+  private socket: tls.TLSSocket | null = null
+  private recvBuf: Buffer = Buffer.alloc(0)
+  private seq = 0
+  private pendingWaiter: (() => void) | null = null
+  private socketError: Error | null = null
+
+  async connect(host: string, port: number, timeoutMs = 8000): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true
+          this.socket?.destroy()
+          reject(new Error("Kết nối IMAP Gmail quá thời gian chờ"))
+        }
+      }, timeoutMs)
+
+      const sock = tls.connect({ host, port, servername: host }, () => {
+        // Wait for server greeting line
+      })
+      this.socket = sock
+
+      const onInitialData = (chunk: Buffer) => {
+        this.recvBuf = Buffer.concat([this.recvBuf, chunk])
+        const crlf = this.recvBuf.indexOf("\r\n")
+        if (crlf !== -1) {
+          const greeting = this.recvBuf.slice(0, crlf).toString("latin1")
+          this.recvBuf = this.recvBuf.slice(crlf + 2)
+          sock.off("data", onInitialData)
+          sock.on("data", (d: Buffer) => {
+            this.recvBuf = Buffer.concat([this.recvBuf, d])
+            this.pendingWaiter?.()
+          })
+          clearTimeout(timer)
+          if (!settled) {
+            settled = true
+            if (/^\*\s+(OK|PREAUTH)/i.test(greeting)) {
+              resolve()
+            } else {
+              reject(new Error(`IMAP từ chối kết nối: ${greeting}`))
+            }
+          }
+        }
+      }
+
+      sock.on("data", onInitialData)
+      sock.on("error", (err) => {
+        this.socketError = err
+        this.pendingWaiter?.()
+        clearTimeout(timer)
+        if (!settled) {
+          settled = true
+          reject(err)
+        }
+      })
+      sock.on("close", () => {
+        this.pendingWaiter?.()
+      })
+    })
+  }
+
+  async command(cmd: string, timeoutMs = 10000): Promise<Buffer> {
+    if (!this.socket || this.socket.destroyed) {
+      throw new Error("Socket IMAP đã đóng")
+    }
+    this.seq += 1
+    const tag = `A${String(this.seq).padStart(4, "0")}`
+    const payload = `${tag} ${cmd}\r\n`
+
+    return await new Promise<Buffer>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingWaiter = null
+        reject(new Error(`Lệnh IMAP timeout (${cmd.split(" ")[0]})`))
+      }, timeoutMs)
+
+      const check = () => {
+        if (this.socketError) {
+          clearTimeout(timer)
+          this.pendingWaiter = null
+          reject(this.socketError)
+          return
+        }
+        const match = findTaggedResponseEnd(this.recvBuf, tag)
+        if (match) {
+          const respBuf = this.recvBuf.slice(0, match.endPos)
+          this.recvBuf = this.recvBuf.slice(match.endPos)
+          clearTimeout(timer)
+          this.pendingWaiter = null
+
+          if (match.statusLine.startsWith(`${tag} OK`)) {
+            resolve(respBuf)
+          } else {
+            reject(new Error(match.statusLine))
+          }
+        }
+      }
+
+      this.pendingWaiter = check
+      this.socket!.write(payload, "utf8")
+      check()
+    })
+  }
+
+  close(): void {
+    try {
+      if (this.socket && !this.socket.destroyed) {
+        this.socket.write(`A9999 LOGOUT\r\n`)
+      }
+    } catch {}
+    try {
+      this.socket?.destroy()
+    } catch {}
+    this.socket = null
+  }
+}
 
 function decodeQuotedPrintable(input: string): Buffer {
   const unfolded = input.replace(/=\r?\n/g, "")
@@ -201,7 +430,6 @@ export function parseTimoBalanceEmailText(params: {
 
   const normalizedText = text.replace(/\r/g, "").replace(/[ \t]+/g, " ").trim()
 
-  // Strictly match incoming credit ("vừa tăng ... VND"), never balance total or outgoing ("vừa giảm")
   const creditMatch = normalizedText.match(
     /vừa\s+tăng\s+([\d.,]+)\s*VND(?:\s+vào\s+(\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}))?/i
   )
@@ -218,7 +446,6 @@ export function parseTimoBalanceEmailText(params: {
   const txDateStr = creditMatch[2] || undefined
   const parsedTimeMs = parseVnTimestampToMs(txDateStr) ?? internalDate?.getTime()
 
-  // Extract transfer description ("Mô tả: ..."), stopping cleanly before Timo's closing line
   let description = ""
   const descMatch = normalizedText.match(
     /Mô\s*tả:\s*([\s\S]+?)(?:\n\s*Cảm ơn|\n\s*Trân trọng|\n|$)/i
@@ -242,6 +469,23 @@ export function parseTimoBalanceEmailText(params: {
     subject,
     authVerified: true,
   }
+}
+
+function parseSearchUids(searchBuf: Buffer): number[] {
+  const lines = searchBuf.toString("latin1").split(/\r?\n/)
+  const uids: number[] = []
+  for (const line of lines) {
+    if (/^\*\s+SEARCH\b/i.test(line)) {
+      const nums = line
+        .replace(/^\*\s+SEARCH\s*/i, "")
+        .trim()
+        .split(/\s+/)
+        .map((n) => parseInt(n, 10))
+        .filter((n) => Number.isFinite(n) && n > 0)
+      uids.push(...nums)
+    }
+  }
+  return uids
 }
 
 export async function fetchRecentTimoEmailTransactions(options?: {
@@ -271,7 +515,12 @@ export async function fetchRecentTimoEmailTransactions(options?: {
 
   const cacheKey = `${gmail}:${appPassword.slice(-4)}:${allowedDomains.join(",")}:${requireAuthPass}`
   const now = Date.now()
-  if (!options?.bypassCache && inMemoryCache && inMemoryCache.cacheKey === cacheKey && now - inMemoryCache.timestamp < CACHE_TTL_MS) {
+  if (
+    !options?.bypassCache &&
+    inMemoryCache &&
+    inMemoryCache.cacheKey === cacheKey &&
+    now - inMemoryCache.timestamp < CACHE_TTL_MS
+  ) {
     return { ok: true, transactions: inMemoryCache.transactions }
   }
 
@@ -281,74 +530,67 @@ export async function fetchRecentTimoEmailTransactions(options?: {
   }
 
   const runFetch = async (): Promise<TimoParsedTransaction[]> => {
-    const client = new ImapFlow({
-      host: "imap.gmail.com",
-      port: 993,
-      secure: true,
-      auth: {
-        user: gmail,
-        pass: appPassword,
-      },
-      connectionTimeout: 8000,
-      greetingTimeout: 6000,
-      socketTimeout: 10000,
-      logger: false,
-    })
-
+    const client = new NativeTlsImapClient()
     const results: TimoParsedTransaction[] = []
 
     try {
-      await client.connect()
-      const lock = await client.getMailboxLock("INBOX")
-      try {
-        const sinceDate = new Date(Date.now() - 48 * 60 * 60 * 1000)
-        const primaryDomain = allowedDomains[0] || "timo.vn"
-        let uids = await client.search({ since: sinceDate, from: primaryDomain }, { uid: true })
-        if (!Array.isArray(uids) || uids.length === 0) {
-          uids = await client.search({ since: sinceDate, from: "Timo" }, { uid: true })
-        }
+      await client.connect("imap.gmail.com", 993, 8000)
+      await client.command(`LOGIN ${escapeImapString(gmail)} ${escapeImapString(appPassword)}`, 8000)
+      await client.command(`EXAMINE "INBOX"`, 6000)
 
-        const recentUids = Array.isArray(uids) ? uids.slice(-25).reverse() : []
-        if (recentUids.length > 0) {
-          for await (const msg of client.fetch(
-            recentUids,
-            { uid: true, envelope: true, internalDate: true, source: true },
-            { uid: true }
-          )) {
-            if (!msg.source) continue
-            const rawEmail = msg.source.toString("utf8")
-            const { headers, text } = extractReadableTextFromMime(rawEmail)
-            const fromAddr =
-              msg.envelope?.from?.[0]?.address ||
-              headers["from"]?.match(/<([^>]+)>/)?.[1] ||
-              headers["from"] ||
-              ""
+      const sinceStr = formatImapDate(new Date(Date.now() - 48 * 60 * 60 * 1000))
+      const primaryDomain = allowedDomains[0] || "timo.vn"
 
-            const parsed = parseTimoBalanceEmailText({
-              text,
-              messageId: headers["message-id"] || msg.envelope?.messageId,
-              uid: msg.uid,
-              fromAddress: fromAddr,
-              subject: msg.envelope?.subject || headers["subject"] || "",
-              authResultsHeader: headers["authentication-results"] || "",
-              allowedDomains,
-              requireAuthPass,
-              internalDate: msg.internalDate ? new Date(msg.internalDate) : undefined,
-            })
+      let searchBuf = await client.command(
+        `UID SEARCH SINCE ${sinceStr} FROM ${escapeImapString(primaryDomain)}`,
+        8000
+      )
+      let uids = parseSearchUids(searchBuf)
 
-            if (parsed) {
-              results.push(parsed)
-            }
+      if (uids.length === 0) {
+        searchBuf = await client.command(
+          `UID SEARCH SINCE ${sinceStr} FROM ${escapeImapString("Timo")}`,
+          8000
+        )
+        uids = parseSearchUids(searchBuf)
+      }
+
+      const recentUids = uids.slice(-25).reverse()
+      if (recentUids.length > 0) {
+        const uidSet = recentUids.join(",")
+        const fetchBuf = await client.command(
+          `UID FETCH ${uidSet} (UID INTERNALDATE BODY.PEEK[])`,
+          12000
+        )
+        const rawMessages = extractFetchedMessagesFromImapBuffer(fetchBuf)
+
+        for (const msg of rawMessages) {
+          const { headers, text } = extractReadableTextFromMime(msg.rawSource)
+          const fromHeader = headers["from"] || ""
+          const fromAddr = fromHeader.match(/<([^>]+)>/)?.[1] || fromHeader
+
+          const parsed = parseTimoBalanceEmailText({
+            text,
+            messageId: headers["message-id"],
+            uid: msg.uid,
+            fromAddress: fromAddr,
+            subject: headers["subject"] || "",
+            authResultsHeader: headers["authentication-results"] || "",
+            allowedDomains,
+            requireAuthPass,
+            internalDate: msg.internalDate,
+          })
+
+          if (parsed) {
+            results.push(parsed)
           }
         }
-      } finally {
-        lock.release()
       }
 
       inMemoryCache = { cacheKey, timestamp: Date.now(), transactions: results }
       return results
     } finally {
-      await client.logout().catch(() => {})
+      client.close()
     }
   }
 
