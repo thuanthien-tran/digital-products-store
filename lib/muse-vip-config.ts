@@ -300,7 +300,9 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
       const connData: Record<string, unknown> = {
         provider: 'accgiare',
         baseUrl: cleanBaseUrl,
-        isEnabled: input.isEnabled,
+        // Keep the shared AccGiaRe API connection enabled whenever a key exists so /buff-muse
+        // Auto-API still works even if /muse-vip (account creation) is toggled off.
+        isEnabled: true,
       }
       if (rawKey) {
         connData.apiKeyEncrypted = encryptSecret(rawKey)
@@ -319,7 +321,7 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
           baseUrl: cleanBaseUrl,
           apiKeyEncrypted: encryptSecret(rawKey),
           apiKeyMasked: maskApiKey(rawKey),
-          isEnabled: input.isEnabled,
+          isEnabled: true,
         },
       })
       connId = createdConn.id
