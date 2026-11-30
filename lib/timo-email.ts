@@ -335,9 +335,10 @@ function parseHeadersMap(headersText: string): Record<string, string> {
   return map
 }
 
-function extractReadableTextFromMime(rawEmail: string): {
+function extractReadableTextsFromMime(rawEmail: string): {
   headers: Record<string, string>
-  text: string
+  plainText: string
+  htmlText: string
 } {
   const { headersText, bodyText } = splitHeaderAndBody(rawEmail)
   const headers = parseHeadersMap(headersText)
@@ -346,8 +347,10 @@ function extractReadableTextFromMime(rawEmail: string): {
 
   if (!boundaryMatch) {
     const decoded = decodeMimeContent(bodyText, headers["content-transfer-encoding"])
-    const text = /text\/html/i.test(contentType) ? stripHtmlToText(decoded) : decoded
-    return { headers, text }
+    if (/text\/html/i.test(contentType)) {
+      return { headers, plainText: "", htmlText: stripHtmlToText(decoded) }
+    }
+    return { headers, plainText: decoded, htmlText: "" }
   }
 
   const boundary = boundaryMatch[1]
@@ -358,18 +361,16 @@ function extractReadableTextFromMime(rawEmail: string): {
   for (const part of rawParts) {
     const trimmed = part.trim()
     if (!trimmed || trimmed === "--") continue
-    const nested = extractReadableTextFromMime(part.replace(/^\r?\n/, ""))
-    const partCt = nested.headers["content-type"] || ""
-    if (/text\/plain/i.test(partCt) && nested.text.trim()) {
-      plainBest = plainBest || nested.text
-    } else if (/text\/html/i.test(partCt) && nested.text.trim()) {
-      htmlBest = htmlBest || nested.text
-    } else if (nested.text.trim() && !plainBest) {
-      plainBest = nested.text
+    const nested = extractReadableTextsFromMime(part.replace(/^\r?\n/, ""))
+    if (!plainBest && nested.plainText.trim()) {
+      plainBest = nested.plainText
+    }
+    if (!htmlBest && nested.htmlText.trim()) {
+      htmlBest = nested.htmlText
     }
   }
 
-  return { headers, text: plainBest || htmlBest }
+  return { headers, plainText: plainBest, htmlText: htmlBest }
 }
 
 function parseVnTimestampToMs(dateStr?: string): number | undefined {
@@ -450,10 +451,14 @@ export function parseTimoBalanceEmailText(params: {
 
   let description = ""
   const descMatch = normalizedText.match(
-    /Mô\s*tả:\s*([\s\S]+?)(?:\n\s*Cảm ơn|\n\s*Trân trọng|\n|$)/i
+    /(?:Mô\s*tả|Nội\s*dung|Description)\s*:\s*([\s\S]+?)(?:\n\s*Cảm ơn|\n\s*Trân trọng|\n|$)/i
   )
   if (descMatch && descMatch[1]) {
     description = descMatch[1].replace(/\n+/g, " ").trim()
+  }
+  if (!description) {
+    // Fallback: use full normalized body so order codes in non-standard templates still match
+    description = normalizedText
   }
 
   const idSeed =
@@ -490,13 +495,25 @@ function parseSearchUids(searchBuf: Buffer): number[] {
   return uids
 }
 
+export interface TimoFetchDiagnostics {
+  searchedUids: number
+  fetchedMessages: number
+  authRejected: number
+  parseRejected: number
+}
+
 export async function fetchRecentTimoEmailTransactions(options?: {
   gmail?: string
   appPassword?: string
   allowedDomains?: string
   requireAuthPass?: boolean
   bypassCache?: boolean
-}): Promise<{ ok: boolean; transactions: TimoParsedTransaction[]; error?: string }> {
+}): Promise<{
+  ok: boolean
+  transactions: TimoParsedTransaction[]
+  error?: string
+  diagnostics?: TimoFetchDiagnostics
+}> {
   const cfg = await getResolvedPaymentConfig()
   const gmail = (options?.gmail ?? cfg.timoGmail).trim()
   const appPassword = (options?.appPassword ?? cfg.timoAppPassword).replace(/\s+/g, "").trim()
@@ -531,66 +548,96 @@ export async function fetchRecentTimoEmailTransactions(options?: {
     return { ok: true, transactions: txs }
   }
 
-  const runFetch = async (): Promise<TimoParsedTransaction[]> => {
+  const runFetch = async (): Promise<{
+    transactions: TimoParsedTransaction[]
+    diagnostics: TimoFetchDiagnostics
+  }> => {
     const client = new NativeTlsImapClient()
     const results: TimoParsedTransaction[] = []
+    const diagnostics: TimoFetchDiagnostics = {
+      searchedUids: 0,
+      fetchedMessages: 0,
+      authRejected: 0,
+      parseRejected: 0,
+    }
 
     try {
-      await client.connect("imap.gmail.com", 993, 8000)
-      await client.command(`LOGIN ${escapeImapString(gmail)} ${escapeImapString(appPassword)}`, 8000)
-      await client.command(`EXAMINE "INBOX"`, 6000)
+      await client.connect("imap.gmail.com", 993, 10000)
+      await client.command(`LOGIN ${escapeImapString(gmail)} ${escapeImapString(appPassword)}`, 10000)
+      await client.command(`EXAMINE "INBOX"`, 8000)
 
       const sinceStr = formatImapDate(new Date(Date.now() - 48 * 60 * 60 * 1000))
       const primaryDomain = allowedDomains[0] || "timo.vn"
 
       let searchBuf = await client.command(
         `UID SEARCH SINCE ${sinceStr} FROM ${escapeImapString(primaryDomain)}`,
-        8000
+        10000
       )
       let uids = parseSearchUids(searchBuf)
 
       if (uids.length === 0) {
         searchBuf = await client.command(
           `UID SEARCH SINCE ${sinceStr} FROM ${escapeImapString("Timo")}`,
-          8000
+          10000
         )
         uids = parseSearchUids(searchBuf)
       }
 
-      const recentUids = uids.slice(-25).reverse()
+      diagnostics.searchedUids = uids.length
+      // Fetch at most 10 newest emails so large HTML payloads don't hit IMAP timeout
+      const recentUids = uids.slice(-10).reverse()
       if (recentUids.length > 0) {
         const uidSet = recentUids.join(",")
         const fetchBuf = await client.command(
           `UID FETCH ${uidSet} (UID INTERNALDATE BODY.PEEK[])`,
-          12000
+          25000
         )
         const rawMessages = extractFetchedMessagesFromImapBuffer(fetchBuf)
+        diagnostics.fetchedMessages = rawMessages.length
 
         for (const msg of rawMessages) {
-          const { headers, text } = extractReadableTextFromMime(msg.rawSource)
+          const { headers, plainText, htmlText } = extractReadableTextsFromMime(msg.rawSource)
           const fromHeader = headers["from"] || ""
           const fromAddr = fromHeader.match(/<([^>]+)>/)?.[1] || fromHeader
+          const authHeader = headers["authentication-results"] || ""
 
-          const parsed = parseTimoBalanceEmailText({
-            text,
+          const baseParams = {
             messageId: headers["message-id"],
             uid: msg.uid,
             fromAddress: fromAddr,
             subject: headers["subject"] || "",
-            authResultsHeader: headers["authentication-results"] || "",
+            authResultsHeader: authHeader,
             allowedDomains,
             requireAuthPass,
             internalDate: msg.internalDate,
-          })
+          }
+
+          let parsed = plainText.trim()
+            ? parseTimoBalanceEmailText({ ...baseParams, text: plainText })
+            : null
+          if (!parsed && htmlText.trim()) {
+            parsed = parseTimoBalanceEmailText({ ...baseParams, text: htmlText })
+          }
 
           if (parsed) {
             results.push(parsed)
+          } else {
+            if (requireAuthPass) {
+              const hasSpfPass = /\bspf=pass\b/i.test(authHeader)
+              const hasDkimPass = /\bdkim=pass\b/i.test(authHeader)
+              const hasDmarcPass = /\bdmarc=pass\b/i.test(authHeader)
+              if (!((hasSpfPass && hasDkimPass) || (hasDmarcPass && (hasSpfPass || hasDkimPass)))) {
+                diagnostics.authRejected++
+                continue
+              }
+            }
+            diagnostics.parseRejected++
           }
         }
       }
 
       inMemoryCache = { cacheKey, timestamp: Date.now(), transactions: results }
-      return results
+      return { transactions: results, diagnostics }
     } finally {
       client.close()
     }
@@ -598,12 +645,12 @@ export async function fetchRecentTimoEmailTransactions(options?: {
 
   try {
     if (!options?.bypassCache) {
-      inFlightFetch = runFetch()
+      inFlightFetch = runFetch().then((r) => r.transactions)
       const txs = await inFlightFetch
       return { ok: true, transactions: txs }
     }
-    const txs = await runFetch()
-    return { ok: true, transactions: txs }
+    const { transactions, diagnostics } = await runFetch()
+    return { ok: true, transactions, diagnostics }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Lỗi kết nối IMAP Gmail"
     console.warn("[Timo Email Fetch Error]:", msg)
@@ -633,7 +680,10 @@ async function notifyGenericPaidTelegram(orderCode: string, amount: number, emai
 /**
  * Matches Timo Email notification strictly by order.code and triggers live fulfillment.
  */
-export async function reconcileOrderWithTimoEmail(orderId: string): Promise<{
+export async function reconcileOrderWithTimoEmail(
+  orderId: string,
+  options?: { bypassCache?: boolean }
+): Promise<{
   matched: boolean
   orderStatus: string
   amountReceived?: number
@@ -656,9 +706,26 @@ export async function reconcileOrderWithTimoEmail(orderId: string): Promise<{
     return { matched: false, orderStatus: order.status }
   }
 
-  const fetchRes = await fetchRecentTimoEmailTransactions()
-  if (!fetchRes.ok || fetchRes.transactions.length === 0) {
-    return { matched: false, orderStatus: order.status }
+  const fetchRes = await fetchRecentTimoEmailTransactions({
+    bypassCache: Boolean(options?.bypassCache),
+  })
+  if (!fetchRes.ok) {
+    return {
+      matched: false,
+      orderStatus: order.status,
+      message: `Lỗi đọc Email Timo: ${fetchRes.error || "Không thể kết nối Gmail IMAP"}`,
+    }
+  }
+  if (fetchRes.transactions.length === 0) {
+    const diag = fetchRes.diagnostics
+    const diagNote = diag
+      ? ` (Tìm thấy ${diag.searchedUids} mail Timo, đã đọc ${diag.fetchedMessages}, lọc xác thực ${diag.authRejected}, không khớp mẫu ${diag.parseRejected})`
+      : ""
+    return {
+      matched: false,
+      orderStatus: order.status,
+      message: `Chưa thấy email biến động số dư Timo khớp mã đơn.${diagNote}`,
+    }
   }
 
   const cleanOrderCode = order.code.trim().toUpperCase()

@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     // Trigger proactive reconciliation with active payment channel (Timo Email or SePay)
-    const reconcileRes = await reconcileOrderPayment(order.id)
+    const reconcileRes = await reconcileOrderPayment(order.id, { bypassCache: true })
 
     if (reconcileRes.matched && (reconcileRes.orderStatus === "paid" || reconcileRes.orderStatus === "processing")) {
       return NextResponse.json({
@@ -59,7 +59,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       success: true,
       paid: false,
       status: order.status,
-      message: "Hệ thống đang tiếp tục kiểm tra với ngân hàng. Nếu bạn vừa chuyển khoản, vui lòng đợi 5-10 giây để ngân hàng hoàn tất ghi nhận.",
+      message:
+        reconcileRes.message ||
+        "Hệ thống đang tiếp tục kiểm tra với ngân hàng. Nếu bạn vừa chuyển khoản, vui lòng đợi 5-10 giây để ngân hàng hoàn tất ghi nhận.",
     })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Lỗi kiểm tra thanh toán"
