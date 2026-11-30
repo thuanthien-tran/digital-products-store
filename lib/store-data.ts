@@ -1,6 +1,40 @@
 import { prisma, ensureDatabaseSchema } from "@/lib/db"
 import { getSiteSettings } from "@/lib/settings"
 
+/**
+ * Resolve available storefront stock uniformly across serial, provider, and Buff API products.
+ */
+export function getStoreVariantAvailableStock(
+  product: {
+    deliveryType: string
+    fulfillmentType?: string | null
+    statusOverride?: string | null
+  },
+  variant: {
+    provider?: string | null
+    providerStock?: number | null
+    isActive?: boolean
+    _count: { serials: number }
+  }
+): number {
+  const isBuffService =
+    product.fulfillmentType === "buff" || product.deliveryType === "buff"
+  if (isBuffService) {
+    if (product.statusOverride === "out_of_stock" || variant.isActive === false) {
+      return 0
+    }
+    return 999
+  }
+  if (
+    variant.provider ||
+    product.deliveryType === "fatcat" ||
+    product.deliveryType === "dino"
+  ) {
+    return (variant.providerStock ?? 0) + variant._count.serials
+  }
+  return variant._count.serials
+}
+
 export async function getStoreData() {
   try {
     await ensureDatabaseSchema()
@@ -65,6 +99,7 @@ export async function getStoreData() {
           groupId: p.groupId,
           groupName: p.group?.name || "Chưa phân loại",
           deliveryType: p.deliveryType,
+          fulfillmentType: p.fulfillmentType,
           statusOverride: p.statusOverride,
           warrantyTerms: p.warrantyTerms,
           noticeNotes: p.noticeNotes,
@@ -73,10 +108,7 @@ export async function getStoreData() {
             name: v.name,
             priceCents: v.priceCents,
             compareAtPriceCents: v.compareAtPriceCents,
-            availableStock:
-              v.provider || p.deliveryType === "fatcat" || p.deliveryType === "dino"
-                ? (v.providerStock ?? 0) + v._count.serials
-                : v._count.serials,
+            availableStock: getStoreVariantAvailableStock(p, v),
             providerStock: v.providerStock,
           })),
         }

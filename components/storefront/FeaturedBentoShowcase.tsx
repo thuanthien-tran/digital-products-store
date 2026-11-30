@@ -265,6 +265,8 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
   const pricing = calculateProductPricing(product.variants, product.statusOverride)
   const hasDistinctPrices = new Set(product.variants.map((v) => v.priceCents)).size > 1
   const isContactOnly = product.deliveryType === "contact"
+  const isBuffProduct = product.fulfillmentType === "buff" || product.deliveryType === "buff"
+  const targetHref = isBuffProduct ? "/buff-muse" : `/product/${product.slug}`
   const compactTitle = getCompactFeaturedTitle(product.name)
   const duration = detectDuration(product, pricing.hasMultipleVariants)
   const usageMode = detectUsageMode(product.name, product.deliveryType)
@@ -333,7 +335,7 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 space-y-1.5">
             <Link
-              href={`/product/${product.slug}`}
+              href={targetHref}
               title={product.name}
               className="block group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
             >
@@ -348,7 +350,7 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
           </div>
 
           <Link
-            href={`/product/${product.slug}`}
+            href={targetHref}
             tabIndex={-1}
             aria-hidden="true"
             className="shrink-0"
@@ -416,10 +418,10 @@ function FlagshipCard({ product }: { product: StorefrontProduct }) {
           </a>
         ) : (
           <Link
-            href={`/product/${product.slug}`}
+            href={targetHref}
             className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl bg-[#E6A66F] hover:bg-[#F2BC8E] active:scale-[0.98] text-[#251A14] text-sm font-semibold transition-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span>Chọn gói</span>
+            <span>{isBuffProduct ? "Buff ngay" : "Chọn gói"}</span>
             <ArrowRight className="size-4" strokeWidth={2.25} />
           </Link>
         )}
@@ -464,6 +466,8 @@ function SecondaryFeaturedCard({ product }: { product: StorefrontProduct }) {
   const pricing = calculateProductPricing(product.variants, product.statusOverride)
   const hasDistinctPrices = new Set(product.variants.map((v) => v.priceCents)).size > 1
   const isContactOnly = product.deliveryType === "contact"
+  const isBuffProduct = product.fulfillmentType === "buff" || product.deliveryType === "buff"
+  const targetHref = isBuffProduct ? "/buff-muse" : `/product/${product.slug}`
   const compactTitle = getCompactFeaturedTitle(product.name)
   const duration = detectDuration(product, pricing.hasMultipleVariants)
   const usageMode = detectUsageMode(product.name, product.deliveryType)
@@ -504,7 +508,7 @@ function SecondaryFeaturedCard({ product }: { product: StorefrontProduct }) {
 
       <div className="relative z-10 flex items-start gap-3">
         <Link
-          href={`/product/${product.slug}`}
+          href={targetHref}
           tabIndex={-1}
           aria-hidden="true"
           className="shrink-0"
@@ -519,7 +523,7 @@ function SecondaryFeaturedCard({ product }: { product: StorefrontProduct }) {
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-start justify-between gap-2">
             <Link
-              href={`/product/${product.slug}`}
+              href={targetHref}
               title={product.name}
               className="block group min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
             >
@@ -590,10 +594,10 @@ function SecondaryFeaturedCard({ product }: { product: StorefrontProduct }) {
           </a>
         ) : (
           <Link
-            href={`/product/${product.slug}`}
+            href={targetHref}
             className="inline-flex items-center justify-center gap-1 h-9 px-3.5 rounded-xl border border-border bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold transition-btn shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span>Chọn gói</span>
+            <span>{isBuffProduct ? "Buff ngay" : "Chọn gói"}</span>
             <ArrowRight className="size-3.5" strokeWidth={2} />
           </Link>
         )}

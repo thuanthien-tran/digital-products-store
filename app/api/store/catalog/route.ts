@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma, ensureDatabaseSchema } from '@/lib/db'
+import { getStoreVariantAvailableStock } from '@/lib/store-data'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -52,6 +53,7 @@ export async function GET() {
         groupId: p.groupId,
         groupName: p.group?.name || 'Chưa phân loại',
         deliveryType: p.deliveryType,
+        fulfillmentType: p.fulfillmentType,
         statusOverride: p.statusOverride,
         warrantyTerms: p.warrantyTerms,
         noticeNotes: p.noticeNotes,
@@ -60,10 +62,7 @@ export async function GET() {
           name: v.name,
           priceCents: v.priceCents,
           compareAtPriceCents: v.compareAtPriceCents,
-          availableStock:
-            v.provider || p.deliveryType === 'fatcat' || p.deliveryType === 'dino'
-              ? (v.providerStock ?? 0) + v._count.serials
-              : v._count.serials,
+          availableStock: getStoreVariantAvailableStock(p, v),
           providerStock: v.providerStock,
         })),
       }

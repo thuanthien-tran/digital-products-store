@@ -698,9 +698,10 @@ export function BuffMuseClient({
               3
             </span>
             <span>
-              Ngay sau khi thanh toán xong, Admin nhận thông báo kèm{" "}
-              <strong className="text-foreground">Mã mời + Số lượng Token</strong> để tiến hành buff
-              và cập nhật hoàn tất trực tiếp trên trang đơn hàng của bạn.
+              Ngay khi nhận được tiền, hệ thống{" "}
+              <strong className="text-foreground">tự động gửi lệnh Buff qua API</strong> kèm{" "}
+              <strong className="text-foreground">Mã mời + Số lượng Token</strong> và cập nhật tiến
+              trình hoàn tất trực tiếp trên trang đơn hàng của bạn.
             </span>
           </li>
         </ol>

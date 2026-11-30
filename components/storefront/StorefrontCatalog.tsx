@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useMemo, useEffect, useRef, useId } from "react"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import {
@@ -11,10 +12,13 @@ import {
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
+  Zap,
+  Sparkles,
+  ArrowRight,
 } from "lucide-react"
 import { ProductCard, type ProductCardVariant } from "@/components/storefront/ProductCard"
 import { FeaturedBentoShowcase } from "@/components/storefront/FeaturedBentoShowcase"
-import { normalizeVietnamese } from "@/lib/utils"
+import { formatPrice, normalizeVietnamese } from "@/lib/utils"
 
 export type StorefrontVariant = ProductCardVariant
 
@@ -29,6 +33,7 @@ export interface StorefrontProduct {
   groupId: string | null
   groupName: string
   deliveryType: string
+  fulfillmentType?: string
   statusOverride?: string
   highlights?: string[]
   warrantyTerms?: string | null
@@ -401,11 +406,33 @@ export function StorefrontCatalog({
     } else if (sortBy === "name_desc") {
       sorted.sort((a, b) => viCollator.compare(b.name, a.name))
     } else {
-      sorted.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      sorted.sort((a, b) => {
+        const aBuffReady =
+          (a.fulfillmentType === "buff" || a.deliveryType === "buff") &&
+          a.statusOverride !== "out_of_stock" &&
+          a.variants.some((v) => v.availableStock > 0)
+        const bBuffReady =
+          (b.fulfillmentType === "buff" || b.deliveryType === "buff") &&
+          b.statusOverride !== "out_of_stock" &&
+          b.variants.some((v) => v.availableStock > 0)
+        if (aBuffReady !== bBuffReady) return aBuffReady ? -1 : 1
+        return (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+      })
     }
 
     return sorted
   }, [productsWithLiveStock, selectedGroup, searchQuery, priceRange, sortBy])
+
+  const buffSpotlightProduct = useMemo(() => {
+    return (
+      productsWithLiveStock.find(
+        (p) =>
+          (p.fulfillmentType === "buff" || p.deliveryType === "buff") &&
+          p.statusOverride !== "out_of_stock" &&
+          p.variants.some((v) => v.availableStock > 0)
+      ) || null
+    )
+  }, [productsWithLiveStock])
 
   const handleResetFilters = () => {
     setSearchQuery("")
@@ -627,6 +654,7 @@ export function StorefrontCatalog({
                 groupId={p.groupId}
                 groupName={p.groupName}
                 deliveryType={p.deliveryType}
+                fulfillmentType={p.fulfillmentType}
                 statusOverride={p.statusOverride}
                 highlights={p.highlights}
                 warrantyTerms={p.warrantyTerms}
@@ -706,6 +734,72 @@ export function StorefrontCatalog({
         products={featuredProducts}
         onViewAllClick={handleScrollToCatalog}
       />
+    )
+  }
+
+  const renderBuffSpotlightBanner = () => {
+    if (!buffSpotlightProduct) return null
+    if (searchQuery.trim() || priceRange !== "all") return null
+    if (selectedGroup !== "all" && selectedGroup !== buffSpotlightProduct.groupId) {
+      return null
+    }
+
+    const lowestBuffPrice = getProductLowestPrice(buffSpotlightProduct)
+
+    return (
+      <div className="relative overflow-hidden rounded-2xl border border-primary/45 bg-gradient-to-r from-[#2A1E16] via-[#1C1613] to-[#16171A] p-4 sm:p-5 shadow-[0_12px_32px_-16px_rgba(230,166,111,0.3)]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-primary/15 blur-2xl"
+        />
+
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-bold uppercase tracking-wider bg-primary/20 text-primary border border-primary/35">
+                <Zap className="size-3 shrink-0" aria-hidden="true" />
+                <span>Auto API · Bơm 24/7</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold bg-emerald-500/12 text-emerald-400 border border-emerald-500/25">
+                <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                <span>Sẵn sàng xử lý tự động</span>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <h3 className="font-heading font-bold text-base sm:text-lg text-[#FFF5EA] tracking-tight">
+                {buffSpotlightProduct.name}
+              </h3>
+              {lowestBuffPrice > 0 && (
+                <span className="text-xs sm:text-sm font-semibold text-primary tabular-nums">
+                  Từ {formatPrice(lowestBuffPrice)}
+                </span>
+              )}
+            </div>
+
+            <p className="text-xs sm:text-[13px] text-muted-foreground leading-relaxed flex items-start gap-1.5">
+              <Sparkles className="size-3.5 text-primary/85 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Nhập Mã mời Muse AI → Thanh toán VietQR → Tự động đẩy đơn bơm trực tiếp từ{" "}
+                <strong className="text-foreground font-medium">1B – 31B Token</strong>, không cần đợi duyệt tay.
+              </span>
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              asChild
+              className="w-full sm:w-auto h-10 sm:h-11 px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-semibold bg-primary text-primary-foreground hover:bg-caramel-light active:scale-[0.98] transition-btn shadow-[0_6px_20px_-6px_rgba(230,166,111,0.5)]"
+            >
+              <Link href="/buff-muse">
+                <Zap className="size-4 shrink-0" strokeWidth={2.2} />
+                <span>Buff Token ngay</span>
+                <ArrowRight className="size-4 shrink-0" strokeWidth={2.2} />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </div>
     )
   }
 
@@ -994,6 +1088,7 @@ export function StorefrontCatalog({
               </div>
             </div>
 
+            {renderBuffSpotlightBanner()}
             {renderResultSummary()}
             {renderProductGridContent()}
           </div>
@@ -1185,6 +1280,7 @@ export function StorefrontCatalog({
                 {subtitle && <p className="text-xs sm:text-sm text-muted-foreground">{subtitle}</p>}
               </div>
             )}
+            {renderBuffSpotlightBanner()}
             {renderResultSummary()}
             {renderProductGridContent()}
           </div>

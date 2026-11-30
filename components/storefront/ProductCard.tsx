@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { PriceDisplay } from "@/components/ui/price-display"
 import { calculateProductPricing, type PricingVariant } from "@/lib/pricing"
 import { BrandIcon } from "@/components/storefront/BrandIcons"
-import { ArrowRight, AlertCircle, Info, X, MessageCircle, ShieldCheck } from "lucide-react"
+import { ArrowRight, AlertCircle, Info, X, MessageCircle, ShieldCheck, Zap, Sparkles } from "lucide-react"
 
 export interface ProductCardVariant extends PricingVariant {
   id: string
@@ -26,6 +26,7 @@ export interface ProductCardProps {
   groupId?: string | null
   groupName?: string
   deliveryType?: string
+  fulfillmentType?: string
   statusOverride?: string
   highlights?: string[]
   conditions?: string[]
@@ -253,6 +254,7 @@ export function ProductCard({
   images = [],
   groupName = "Chưa phân loại",
   deliveryType = "serials",
+  fulfillmentType = "serials",
   statusOverride = "auto",
   highlights = [],
   warrantyTerms,
@@ -312,6 +314,8 @@ export function ProductCard({
       : null
 
   const isContactOnly = deliveryType === "contact"
+  const isBuffProduct = fulfillmentType === "buff" || deliveryType === "buff"
+  const targetHref = isBuffProduct ? "/buff-muse" : `/product/${slug}`
   const usageMode = detectUsageMode(name, deliveryType)
   const duration = detectSingleDuration(name, variants, pricing.hasMultipleVariants)
   const shortBenefit = extractShortBenefit(highlights, description)
@@ -374,6 +378,8 @@ export function ProductCard({
       className={`group relative flex flex-col justify-between h-full rounded-2xl border bg-card transition-card ${
         pricing.isOutOfStock && !isContactOnly
           ? "border-border/80 opacity-90 hover:border-border"
+          : isBuffProduct
+          ? "border-primary/55 hover:border-primary/85 shadow-[0_8px_28px_-12px_rgba(230,166,111,0.26)] hover:shadow-[0_20px_42px_-16px_rgba(230,166,111,0.38)]"
           : featured
           ? "border-primary/45 hover:border-primary/80 shadow-[0_8px_28px_-12px_rgba(230,166,111,0.22)] hover:shadow-[0_20px_42px_-16px_rgba(230,166,111,0.34)]"
           : "border-border hover:border-primary/40 hover:shadow-[0_18px_40px_-18px_rgba(230,166,111,0.28)]"
@@ -408,13 +414,13 @@ export function ProductCard({
         <div className="p-2 pb-0 sm:p-3 sm:pb-0">
           <div
             className={`relative aspect-[16/9] w-full overflow-hidden rounded-xl border ${
-              featured && !pricing.isOutOfStock
-                ? "bg-background border-primary/25"
+              (featured || isBuffProduct) && !pricing.isOutOfStock
+                ? "bg-background border-primary/35"
                 : "bg-background border-border/70"
             }`}
           >
             <Link
-              href={`/product/${slug}`}
+              href={targetHref}
               className="block w-full h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               tabIndex={-1}
               aria-hidden="true"
@@ -449,6 +455,14 @@ export function ProductCard({
               <span className={`size-1.5 rounded-full shrink-0 ${categoryAccent.dot}`} aria-hidden="true" />
               <span className="max-w-[92px] sm:max-w-[130px] truncate">{groupName}</span>
             </span>
+
+            {/* Buff Auto-API Highlight Badge (top-right) */}
+            {isBuffProduct && !pricing.isOutOfStock && (
+              <span className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 inline-flex items-center gap-1 text-[9.5px] sm:text-[10.5px] font-bold uppercase tracking-wide px-1.5 sm:px-2 py-0.5 rounded-md border border-primary/45 bg-[#241911]/90 text-primary shadow-sm backdrop-blur-xs pointer-events-none">
+                <Zap className="size-2.5 sm:size-3 text-primary shrink-0" aria-hidden="true" />
+                <span>AUTO API 24/7</span>
+              </span>
+            )}
           </div>
         </div>
 
@@ -456,7 +470,7 @@ export function ProductCard({
         <div className="flex flex-col flex-1 px-2.5 pt-2.5 pb-2 sm:px-4 sm:pt-3.5 sm:pb-3 gap-1 sm:gap-1.5">
           {/* Product Name (fixed 2-line box height so adjacent cards align pixel-perfect) */}
           <Link
-            href={`/product/${slug}`}
+            href={targetHref}
             title={name}
             className="block group/title focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
           >
@@ -480,20 +494,27 @@ export function ProductCard({
           {/* Warranty & Stock Status Row */}
           <div className="relative flex items-center justify-between gap-2 pt-0.5 sm:pt-1 mt-auto">
             <div className="hidden sm:flex items-center gap-1 min-w-0 max-w-full">
-              <div
-                className={`inline-flex items-center gap-1 text-[10.5px] sm:text-xs leading-snug min-w-0 ${
-                  warrantySummary.isWarning
-                    ? "text-amber-300 font-medium"
-                    : "text-muted-foreground"
-                }`}
-              >
-                {warrantySummary.isWarning ? (
-                  <AlertCircle className="size-3 text-amber-400 shrink-0" aria-hidden="true" />
-                ) : (
-                  <ShieldCheck className="size-3 text-muted-foreground/80 shrink-0" aria-hidden="true" />
-                )}
-                <span className="truncate">{warrantySummary.text}</span>
-              </div>
+              {isBuffProduct ? (
+                <div className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs leading-snug min-w-0 text-primary/90 font-medium">
+                  <Sparkles className="size-3 text-primary shrink-0" aria-hidden="true" />
+                  <span className="truncate">Tùy chọn 1B–31B theo Mã mời</span>
+                </div>
+              ) : (
+                <div
+                  className={`inline-flex items-center gap-1 text-[10.5px] sm:text-xs leading-snug min-w-0 ${
+                    warrantySummary.isWarning
+                      ? "text-amber-300 font-medium"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {warrantySummary.isWarning ? (
+                    <AlertCircle className="size-3 text-amber-400 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="size-3 text-muted-foreground/80 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">{warrantySummary.text}</span>
+                </div>
+              )}
 
               {hasDetailPopover && (
                 <button
@@ -523,6 +544,11 @@ export function ProductCard({
               <span className="inline-flex items-center gap-1 text-[10.5px] sm:text-[11px] font-medium text-rose-300/90 shrink-0">
                 <span className="size-1.5 rounded-full bg-rose-400" aria-hidden="true" />
                 Hết hàng
+              </span>
+            ) : isBuffProduct ? (
+              <span className="inline-flex items-center gap-1 text-[10.5px] sm:text-[11px] font-semibold text-emerald-400 shrink-0">
+                <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                Sẵn sàng bơm
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-[10.5px] sm:text-[11px] font-medium text-emerald-400 shrink-0">
@@ -613,19 +639,28 @@ export function ProductCard({
         ) : (
           <Button
             asChild
-            variant={featured ? "default" : "secondary"}
+            variant={featured || isBuffProduct ? "default" : "secondary"}
             className={
-              featured
+              featured || isBuffProduct
                 ? "w-full sm:w-auto h-8 sm:h-9 px-3 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-primary text-primary-foreground hover:bg-caramel-light transition-btn shrink-0"
                 : "w-full sm:w-auto h-8 sm:h-9 px-3 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold bg-secondary text-foreground border border-border hover:border-primary/50 hover:bg-primary hover:text-primary-foreground transition-btn shrink-0"
             }
           >
-            <Link href={`/product/${slug}`}>
-              <span>Chọn gói</span>
-              <ArrowRight
-                className="size-3.5 transition-transform duration-[150ms] ease-out group-hover:translate-x-[3px]"
-                strokeWidth={2.2}
-              />
+            <Link href={targetHref}>
+              {isBuffProduct ? (
+                <>
+                  <Zap className="size-3.5 shrink-0" strokeWidth={2.2} />
+                  <span>Buff ngay</span>
+                </>
+              ) : (
+                <>
+                  <span>Chọn gói</span>
+                  <ArrowRight
+                    className="size-3.5 transition-transform duration-[150ms] ease-out group-hover:translate-x-[3px]"
+                    strokeWidth={2.2}
+                  />
+                </>
+              )}
             </Link>
           </Button>
         )}
