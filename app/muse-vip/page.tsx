@@ -19,10 +19,6 @@ export async function generateMetadata(): Promise<Metadata> {
     title: `Tạo Tài Khoản Muse AI Chính Chủ | ${siteName}`,
     description:
       "Đăng ký tài khoản Muse AI chính chủ (Muse Trắng hoặc kèm Buff 30B) trực tiếp bằng Gmail của bạn với thanh toán VietQR.",
-    robots: {
-      index: false,
-      follow: false,
-    },
   }
 }
 
@@ -53,7 +49,7 @@ export default async function MuseVipPage() {
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 border border-primary/30 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
               <Sparkles className="size-3" />
-              <span>Kênh bán riêng</span>
+              <span>Gmail Chính Chủ · Auto API</span>
             </span>
           </div>
 

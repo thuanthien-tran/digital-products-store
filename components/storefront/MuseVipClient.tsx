@@ -128,13 +128,13 @@ export function MuseVipClient({
     }
   }
 
-  if (isBlocked) {
+  if (!selectedPackage) {
     return (
       <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-2">
         <AlertCircle className="size-8 text-amber-400 mx-auto" />
-        <h2 className="text-base font-bold text-foreground">{productName} tạm thời chưa mở bán</h2>
+        <h2 className="text-base font-bold text-foreground">{productName} tạm thời chưa có gói khả dụng</h2>
         <p className="text-xs text-muted-foreground max-w-md mx-auto">
-          Kênh bán thử nghiệm này hiện đang tạm khóa hoặc chờ Admin kích hoạt kết nối API. Vui lòng quay lại sau ít phút.
+          Chưa có gói Tạo Tài Khoản Chính Chủ nào được bật trong quản trị. Vui lòng quay lại sau ít phút.
         </p>
       </div>
     )
@@ -142,6 +142,14 @@ export function MuseVipClient({
 
   return (
     <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {isBlocked && (
+        <div className="lg:col-span-12 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 sm:p-4 flex items-start gap-2.5 text-xs text-amber-200 leading-relaxed">
+          <AlertCircle className="size-4 text-amber-300 shrink-0 mt-0.5" />
+          <div>
+            <strong>Dịch vụ Tạo Tài Khoản Muse Chính Chủ đang tạm ngưng nhận đơn</strong> (chưa bật hoặc chưa kết nối API AccGiaRe trong Admin). Bạn vẫn có thể xem trước các gói bên dưới và quay lại sau khi kết nối được kích hoạt.
+          </div>
+        </div>
+      )}
       {/* Left column: Packages + Email */}
       <div className="lg:col-span-7 space-y-4">
         <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-3.5">
@@ -363,14 +371,16 @@ export function MuseVipClient({
 
           <button
             type="submit"
-            disabled={submitting}
-            className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold text-sm hover:bg-caramel-light transition-btn flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+            disabled={submitting || isBlocked}
+            className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold text-sm hover:bg-caramel-light transition-btn flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             {submitting ? (
               <>
                 <Loader2 className="size-4 animate-spin" />
                 <span>Đang tạo mã VietQR...</span>
               </>
+            ) : isBlocked ? (
+              <span>Tạm ngưng nhận đơn (Chờ bật API)</span>
             ) : (
               <>
                 <span>Thanh toán VietQR ngay</span>
@@ -381,7 +391,7 @@ export function MuseVipClient({
 
           <div className="pt-1 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck className="size-3.5 text-emerald-400" />
-            <span>Tự động xác nhận chuyển khoản 24/7 qua SePay VietQR</span>
+            <span>Tự động xác nhận chuyển khoản 24/7 qua VietQR</span>
           </div>
         </div>
 

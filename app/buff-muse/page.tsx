@@ -77,21 +77,24 @@ export default async function BuffMusePage() {
           </p>
         </div>
 
-        {museVipConfig.isEnabled && (
-          <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1">
-            <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold">
-              <Zap className="size-3.5" />
-              <span>Buff Token (Acc sẵn có)</span>
-            </span>
-            <Link
-              href="/muse-vip"
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
-            >
-              <Sparkles className="size-3.5 text-primary" />
-              <span>Tạo Acc Chính Chủ (+ Buff 30B)</span>
-            </Link>
-          </div>
-        )}
+        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1">
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold">
+            <Zap className="size-3.5" />
+            <span>Buff Token (Acc sẵn có)</span>
+          </span>
+          <Link
+            href="/muse-vip"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary/60 transition-colors"
+          >
+            <Sparkles className="size-3.5 text-primary" />
+            <span>Tạo Acc Chính Chủ (+ Buff 30B)</span>
+            {!museVipConfig.isEnabled && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-medium">
+                Tạm khóa
+              </span>
+            )}
+          </Link>
+        </div>
 
         <BuffMuseClient
           productId={activeProduct?.id || null}

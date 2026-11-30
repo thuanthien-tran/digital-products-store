@@ -172,11 +172,43 @@ function mapPackagesFromProduct(
   })
 }
 
-export async function getMuseVipAdminConfig(): Promise<MuseVipAdminConfig> {
+async function ensureMuseVipProvisionedIfConnected() {
   const [product, conn] = await Promise.all([
     getMuseVipProductRecord(),
     getMuseVipConnectionRecord(),
   ])
+
+  if (!product && conn && conn.isEnabled && conn.apiKeyEncrypted) {
+    try {
+      await saveMuseVipAdminConfig({
+        productName: 'Tạo Tài Khoản Muse AI Chính Chủ',
+        isEnabled: true,
+        baseUrl: conn.baseUrl,
+        packages: MUSE_VIP_PACKAGE_DEFS.map((def) => ({
+          key: def.key,
+          name: def.defaultName,
+          priceCents: def.defaultPriceCents,
+          compareAtPriceCents: def.defaultCompareAtPriceCents,
+          wholesaleVnd: def.defaultWholesaleVnd,
+          maxQuantity: def.defaultMaxQty,
+          isActive: true,
+        })),
+      })
+      const [refetchedProduct, refetchedConn] = await Promise.all([
+        getMuseVipProductRecord(),
+        getMuseVipConnectionRecord(),
+      ])
+      return { product: refetchedProduct, conn: refetchedConn }
+    } catch (err) {
+      console.error('[MuseVip auto-provision Error]:', err)
+    }
+  }
+
+  return { product, conn }
+}
+
+export async function getMuseVipAdminConfig(): Promise<MuseVipAdminConfig> {
+  const { product, conn } = await ensureMuseVipProvisionedIfConnected()
 
   const packages = mapPackagesFromProduct(product)
   const hasApiKey = Boolean(conn?.apiKeyEncrypted)
@@ -191,7 +223,7 @@ export async function getMuseVipAdminConfig(): Promise<MuseVipAdminConfig> {
   return {
     existsInDb: Boolean(product),
     productId: product?.id || null,
-    productName: product?.name || 'Muse AI VIP — Kênh Chính Chủ & Token',
+    productName: product?.name || 'Tạo Tài Khoản Muse AI Chính Chủ',
     isEnabled,
     packages,
     connection: {
@@ -210,27 +242,25 @@ export async function getMuseVipAdminConfig(): Promise<MuseVipAdminConfig> {
 }
 
 export async function getMuseVipStorefrontConfig(): Promise<MuseVipStorefrontConfig> {
-  const [product, conn] = await Promise.all([
-    getMuseVipProductRecord(),
-    getMuseVipConnectionRecord(),
-  ])
+  const { product, conn } = await ensureMuseVipProvisionedIfConnected()
 
-  const packages = mapPackagesFromProduct(product).filter((p) => p.isActive && Boolean(p.variantId))
+  const allMapped = mapPackagesFromProduct(product).filter((p) => p.isActive)
+  const purchasablePackages = allMapped.filter((p) => Boolean(p.variantId))
   const configured = Boolean(product && conn?.isEnabled && conn?.apiKeyEncrypted)
   const isEnabled = Boolean(
     configured &&
       product &&
       product.editorialStatus === 'published' &&
       product.statusOverride !== 'out_of_stock' &&
-      packages.length > 0
+      purchasablePackages.length > 0
   )
 
   return {
     configured,
     isEnabled,
     productId: product?.id || null,
-    productName: product?.name || 'Muse AI VIP — Kênh Chính Chủ & Token',
-    packages,
+    productName: product?.name || 'Tạo Tài Khoản Muse AI Chính Chủ',
+    packages: purchasablePackages.length > 0 ? purchasablePackages : allMapped,
   }
 }
 

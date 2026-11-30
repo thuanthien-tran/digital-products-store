@@ -786,7 +786,18 @@ export function StorefrontCatalog({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+            <Button
+              asChild
+              variant="outline"
+              className="w-full sm:w-auto h-10 sm:h-11 px-3.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold border-primary/45 bg-primary/10 text-[#FFF5EA] hover:bg-primary/20 hover:border-primary/70 active:scale-[0.98] transition-btn"
+            >
+              <Link href="/muse-vip">
+                <Sparkles className="size-4 text-primary shrink-0" strokeWidth={2} />
+                <span>Tạo Acc Chính Chủ</span>
+              </Link>
+            </Button>
+
             <Button
               asChild
               className="w-full sm:w-auto h-10 sm:h-11 px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-semibold bg-primary text-primary-foreground hover:bg-caramel-light active:scale-[0.98] transition-btn shadow-[0_6px_20px_-6px_rgba(230,166,111,0.5)]"

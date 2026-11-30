@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Menu, X, ShoppingBag, Search, HelpCircle, MessageCircle, Zap } from "lucide-react"
+import { Menu, X, ShoppingBag, Search, HelpCircle, MessageCircle, Zap, Sparkles } from "lucide-react"
 
 const ZALO_PHONE = (process.env.NEXT_PUBLIC_ZALO_PHONE_1 || "0356970964").replace(/\D/g, "")
 
@@ -155,6 +155,7 @@ export function Header({ initialSettings }: HeaderProps) {
   const navLinks = [
     { href: "/san-pham", label: "Sản phẩm", icon: ShoppingBag },
     { href: "/buff-muse", label: "Buff Token", icon: Zap, badge: "Auto" },
+    { href: "/muse-vip", label: "Tạo Acc Muse", icon: Sparkles },
     { href: "/lookup", label: "Tra cứu đơn", icon: Search },
     { href: "/#faq", label: "Hỗ trợ", icon: HelpCircle },
   ]
@@ -195,11 +196,14 @@ export function Header({ initialSettings }: HeaderProps) {
         <div className="hidden md:flex items-center gap-1 lg:gap-2 min-w-0">
           <nav className="flex items-center gap-1" aria-label="Điều hướng chính">
             {navLinks.map((link) => {
+              const Icon = link.icon
               const isActive =
                 link.href === "/san-pham"
                   ? pathname.startsWith("/san-pham")
                   : link.href === "/buff-muse"
                   ? pathname.startsWith("/buff-muse")
+                  : link.href === "/muse-vip"
+                  ? pathname.startsWith("/muse-vip")
                   : link.href === "/lookup"
                   ? pathname.startsWith("/lookup")
                   : false
@@ -208,13 +212,15 @@ export function Header({ initialSettings }: HeaderProps) {
                   key={link.href}
                   href={link.href}
                   onClick={(e) => handleNavClick(e, link.href)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-xl transition-btn whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-2 text-sm font-medium rounded-xl transition-btn whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isActive
                       ? "bg-secondary text-foreground font-semibold"
                       : "text-muted-foreground hover:text-foreground hover:bg-secondary/70"
                   }`}
                 >
-                  {link.badge && <Zap className="size-3.5 text-primary shrink-0" />}
+                  {(link.badge || link.href === "/muse-vip") && (
+                    <Icon className="size-3.5 text-primary shrink-0" />
+                  )}
                   <span>{link.label}</span>
                   {link.badge && (
                     <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-primary/15 text-primary border border-primary/25">
@@ -269,6 +275,8 @@ export function Header({ initialSettings }: HeaderProps) {
                 ? pathname.startsWith("/san-pham")
                 : link.href === "/buff-muse"
                 ? pathname.startsWith("/buff-muse")
+                : link.href === "/muse-vip"
+                ? pathname.startsWith("/muse-vip")
                 : link.href === "/lookup"
                 ? pathname.startsWith("/lookup")
                 : false
