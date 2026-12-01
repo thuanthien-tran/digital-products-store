@@ -28,6 +28,9 @@ import {
   Copy,
   ChevronLeft,
   ChevronRight,
+  Globe,
+  PenLine,
+  ChevronDown,
 } from "lucide-react"
 
 export interface StockImportItem {
@@ -60,6 +63,132 @@ function shiftDateKey(dateKey: string, deltaDays: number): string {
 
 function formatDateKeyVi(dateKey: string): string {
   return dateKey.split("-").reverse().join("/")
+}
+
+function formatOrderDateTimeParts(dateInput: Date | string): {
+  dateKey: string
+  dateStr: string
+  timeStr: string
+} {
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput
+  if (Number.isNaN(d.getTime())) {
+    return { dateKey: "", dateStr: "—", timeStr: "" }
+  }
+  const dateKey = getLocalDateKey(d)
+  const day = String(d.getDate()).padStart(2, "0")
+  const month = String(d.getMonth() + 1).padStart(2, "0")
+  const year = d.getFullYear()
+  const hours = String(d.getHours()).padStart(2, "0")
+  const minutes = String(d.getMinutes()).padStart(2, "0")
+  const seconds = String(d.getSeconds()).padStart(2, "0")
+  return {
+    dateKey,
+    dateStr: `${day}/${month}/${year}`,
+    timeStr: `${hours}:${minutes}:${seconds}`,
+  }
+}
+
+type OrderSourceKind = "manual" | "web_buff" | "web_muse" | "web_package"
+
+function classifyOrderSource(order: OrderItem): {
+  kind: OrderSourceKind
+  isManual: boolean
+  label: string
+  badgeClass: string
+  accentBorderClass: string
+} {
+  const note = order.note || ""
+  const isManual =
+    order.paymentGateway === "manual_admin" ||
+    note.includes("[ĐƠN BÁN NGOÀI THỦ CÔNG]") ||
+    order.email.toLowerCase().endsWith("@ngoaiweb.local")
+
+  if (isManual) {
+    return {
+      kind: "manual",
+      isManual: true,
+      label: "Ghi tay · Bán ngoài",
+      badgeClass:
+        "bg-amber-500/15 text-amber-300 border border-amber-500/35",
+      accentBorderClass: "border-l-4 border-l-amber-400",
+    }
+  }
+
+  const isBuff =
+    note.includes("[AUTO_BUFF_ACCGIARE]") ||
+    Boolean(order.inviteCode) ||
+    order.items.some((it) => Boolean(it.inviteCode) || Boolean(it.tokenAmountB))
+
+  if (isBuff) {
+    return {
+      kind: "web_buff",
+      isManual: false,
+      label: "Trên Web · Buff Token",
+      badgeClass:
+        "bg-violet-500/15 text-violet-300 border border-violet-500/35",
+      accentBorderClass: "border-l-4 border-l-violet-400",
+    }
+  }
+
+  if (note.includes("[MUSE_VIP]")) {
+    return {
+      kind: "web_muse",
+      isManual: false,
+      label: "Trên Web · Tạo Acc Muse",
+      badgeClass: "bg-cyan-500/15 text-cyan-300 border border-cyan-500/35",
+      accentBorderClass: "border-l-4 border-l-cyan-400",
+    }
+  }
+
+  return {
+    kind: "web_package",
+    isManual: false,
+    label: "Trên Web · Mua gói",
+    badgeClass:
+      "bg-emerald-500/15 text-emerald-300 border border-emerald-500/35",
+    accentBorderClass: "border-l-4 border-l-emerald-400",
+  }
+}
+
+function splitOrderNote(note?: string | null): {
+  readableNote: string
+  systemLog: string
+  hasDateChange: boolean
+} {
+  if (!note) {
+    return { readableNote: "", systemLog: "", hasDateChange: false }
+  }
+  const hasDateChange =
+    note.includes("Đổi ngày") || note.includes("[ĐỔI NGÀY")
+  const segments = note
+    .split(/\s*\|\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  const systemParts: string[] = []
+  const readableParts: string[] = []
+
+  for (const seg of segments) {
+    const isTechTag =
+      seg.startsWith("[MUSE_VIP]") ||
+      seg.startsWith("[AUTO_BUFF_ACCGIARE]") ||
+      seg.startsWith("[ACCGIARE_ORDER:") ||
+      seg.startsWith("[ĐƠN BÁN NGOÀI THỦ CÔNG]") ||
+      seg.startsWith("[Nguồn:") ||
+      seg.startsWith("[Đại lý:") ||
+      seg.startsWith("[AccGiaRe Auto-Buff")
+    if (isTechTag) {
+      systemParts.push(seg)
+    } else {
+      readableParts.push(seg)
+    }
+  }
+
+  return {
+    readableNote: readableParts.join(" · "),
+    systemLog: systemParts.join(" | "),
+    hasDateChange,
+  }
 }
 
 export interface ProductOptionVariant {
@@ -132,7 +261,8 @@ export function OrderManagerClient({
   const todayDateKey = getLocalDateKey(new Date())
   const yesterdayDateKey = shiftDateKey(todayDateKey, -1)
   const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateKey(new Date()))
-  const [showOnlySelectedOrderDate, setShowOnlySelectedOrderDate] = useState<boolean>(false)
+  const [showOnlySelectedOrderDate, setShowOnlySelectedOrderDate] = useState<boolean>(true)
+  const [filterSource, setFilterSource] = useState<"all" | "web" | "manual">("all")
   const [showAllImportDates, setShowAllImportDates] = useState<boolean>(false)
   const [deletingImportId, setDeletingImportId] = useState<string | null>(null)
   const [confirmDeleteImport, setConfirmDeleteImport] = useState<StockImportItem | null>(null)
@@ -612,7 +742,12 @@ export function OrderManagerClient({
       (o.note || "").toLowerCase().includes(search.toLowerCase())
     const matchStatus = filterStatus === "all" || o.status === filterStatus
     const matchDate = !showOnlySelectedOrderDate || getLocalDateKey(o.createdAt) === selectedDate
-    return matchSearch && matchStatus && matchDate
+    const sourceInfo = classifyOrderSource(o)
+    const matchSource =
+      filterSource === "all" ||
+      (filterSource === "manual" && sourceInfo.isManual) ||
+      (filterSource === "web" && !sourceInfo.isManual)
+    return matchSearch && matchStatus && matchDate && matchSource
   })
 
   // Daily revenue & stock import calculations
@@ -938,20 +1073,61 @@ export function OrderManagerClient({
 
         {activeView === "orders" ? (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowOnlySelectedOrderDate((v) => !v)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                showOnlySelectedOrderDate
-                  ? "bg-amber-500/15 text-amber-300 border-amber-500/40 shadow-sm"
-                  : "bg-card/60 text-muted-foreground hover:bg-card hover:text-foreground border-border/60"
-              }`}
-              title="Lọc danh sách đơn theo ngày đang chọn trên lịch"
-            >
-              {showOnlySelectedOrderDate
-                ? `Đang lọc ngày ${formatDateKeyVi(selectedDate)}`
-                : `Lọc ngày ${formatDateKeyVi(selectedDate)}`}
-            </button>
+            {/* Date scope toggle */}
+            <div className="inline-flex items-center rounded-xl border border-border/70 bg-card/60 p-0.5">
+              <button
+                type="button"
+                onClick={() => setShowOnlySelectedOrderDate(true)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  showOnlySelectedOrderDate
+                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Chỉ hiển thị đơn phát sinh trong ngày đang chọn trên Sổ ngày"
+              >
+                Ngày {formatDateKeyVi(selectedDate)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowOnlySelectedOrderDate(false)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  !showOnlySelectedOrderDate
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+                title="Hiển thị toàn bộ đơn hàng của tất cả các ngày"
+              >
+                Tất cả ngày ({currentOrders.length})
+              </button>
+            </div>
+
+            {/* Source filter: All / Web / Manual */}
+            <div className="inline-flex items-center rounded-xl border border-border/70 bg-card/60 p-0.5">
+              {[
+                { id: "all" as const, label: "Tất cả nguồn" },
+                { id: "web" as const, label: "Trên Web" },
+                { id: "manual" as const, label: "Ghi tay" },
+              ].map((src) => (
+                <button
+                  key={src.id}
+                  type="button"
+                  onClick={() => setFilterSource(src.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    filterSource === src.id
+                      ? src.id === "manual"
+                        ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                        : src.id === "web"
+                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                        : "bg-secondary text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {src.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Status filter */}
             {["all", "pending", "paid", "cancelled"].map((st) => (
               <button
                 key={st}
@@ -1074,278 +1250,378 @@ export function OrderManagerClient({
       {/* Orders List */}
       <div className={activeView === "orders" ? "space-y-3" : "hidden"}>
         {filteredOrders.length === 0 ? (
-          <div className="p-8 text-center text-xs text-muted-foreground rounded-2xl border border-border/80 bg-card/60">
-            Không tìm thấy đơn hàng nào phù hợp.
+          <div className="p-8 text-center text-xs text-muted-foreground rounded-2xl border border-border/80 bg-card/60 space-y-2.5">
+            <p>
+              Không tìm thấy đơn hàng nào{" "}
+              {showOnlySelectedOrderDate
+                ? `trong ngày ${formatDateKeyVi(selectedDate)}`
+                : "phù hợp"}
+              .
+            </p>
+            {showOnlySelectedOrderDate && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowOnlySelectedOrderDate(false)}
+                className="text-xs cursor-pointer"
+              >
+                Xem tất cả ngày ({currentOrders.length} đơn)
+              </Button>
+            )}
           </div>
         ) : (
-          filteredOrders.map((order) => (
-            <div
-              key={order.id}
-              className="p-5 rounded-2xl border border-border/80 bg-card/60 backdrop-blur shadow-sm space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/50 pb-3">
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(order.code)
-                      toast({ title: "Đã sao chép mã đơn", description: order.code })
-                    }}
-                    className="inline-flex items-center gap-1 font-mono font-bold text-base text-foreground hover:text-primary transition-colors cursor-pointer"
-                    title="Bấm để sao chép nhanh mã đơn"
-                  >
-                    <span>#{order.code}</span>
-                    <Copy className="size-3.5 text-muted-foreground" />
-                  </button>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                      order.status === "paid"
-                        ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                        : order.status === "pending"
-                        ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                        : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {order.status === "paid" ? "Đã thanh toán" : order.status === "pending" ? "Chờ thanh toán" : "Đã hủy"}
-                  </span>
-                  {order.paymentGateway && (
-                    <span className="text-[10px] font-semibold text-muted-foreground bg-muted/40 px-2 py-0.5 rounded-md">
-                      {order.paymentGateway}
-                    </span>
-                  )}
-                </div>
+          filteredOrders.map((order) => {
+            const sourceInfo = classifyOrderSource(order)
+            const dtParts = formatOrderDateTimeParts(order.createdAt)
+            const noteParts = splitOrderNote(order.note)
+            const isSelectedDayOrder = dtParts.dateKey === selectedDate
 
-                <div className="flex items-center gap-3">
-                  {order.couponCode && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-caramel/15 text-caramel border border-caramel/30 font-mono">
-                      <Ticket className="size-3" />
-                      {order.couponCode} (-{formatPrice(order.discountCents || 0)})
-                    </span>
-                  )}
-                  <div className="text-right">
-                    {order.discountCents && order.discountCents > 0 ? (
-                      <span className="text-[10px] text-muted-foreground line-through block tabular-nums">
-                        {formatPrice(order.subtotalCents || order.totalCents)}
-                      </span>
-                    ) : null}
-                    <span className="text-sm font-black text-primary tabular-nums">{formatPrice(order.totalCents)}</span>
-                  </div>
-                  <a
-                    href={`/order/${order.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-semibold"
-                  >
-                    Trang khách <ExternalLink className="size-3" />
-                  </a>
-                </div>
-              </div>
+            return (
+              <div
+                key={order.id}
+                className={`p-4 sm:p-5 rounded-2xl border border-border/80 ${sourceInfo.accentBorderClass} ${
+                  sourceInfo.isManual ? "bg-amber-500/[0.03]" : "bg-card/70"
+                } backdrop-blur shadow-sm space-y-3 transition-colors`}
+              >
+                {/* Row 1: Order Code + Source Highlight + Status | Prominent Date + Price + Client Link */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 border-b border-border/50 pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(order.code)
+                        toast({ title: "Đã sao chép mã đơn", description: order.code })
+                      }}
+                      className="inline-flex items-center gap-1 font-mono font-bold text-base text-foreground hover:text-primary transition-colors cursor-pointer"
+                      title="Bấm để sao chép nhanh mã đơn"
+                    >
+                      <span>#{order.code}</span>
+                      <Copy className="size-3.5 text-muted-foreground" />
+                    </button>
 
-              <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                <div>
-                  <span className="text-muted-foreground">Email: </span>
-                  <span className="font-semibold text-foreground">{order.email}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Thời gian: </span>
-                  <span className="font-semibold text-foreground">
-                    {new Date(order.createdAt).toLocaleString("vi-VN")}
-                  </span>
-                </div>
-              </div>
-
-              {/* Items & Serial preview */}
-              <div className="rounded-xl border border-border/50 bg-background/50 p-3 space-y-2 text-xs">
-                {order.items.map((it, idx) => {
-                  const serialList =
-                    it.serials && it.serials.length > 0
-                      ? it.serials
-                      : it.serial
-                      ? it.serial.split("\n").filter(Boolean)
-                      : []
-
-                  return (
-                    <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-foreground">
-                          {it.name} {it.quantity && it.quantity > 1 ? `x${it.quantity}` : ""}
-                        </span>
-                        {(it.connectionName || it.provider) && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                            Đại lý: {it.connectionName || it.provider}
-                          </span>
-                        )}
-                        {(it.inviteCode || order.inviteCode) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const codeVal = it.inviteCode || order.inviteCode || ""
-                              navigator.clipboard?.writeText(codeVal)
-                              toast({ title: "Đã sao chép mã mời", description: codeVal })
-                            }}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-colors cursor-pointer"
-                            title="Bấm để sao chép nhanh mã mời"
-                          >
-                            <span>
-                              Mã mời: {it.inviteCode || order.inviteCode}
-                              {it.tokenAmountB ? ` · ${it.tokenAmountB}B` : ""}
-                            </span>
-                            <Copy className="size-3" />
-                          </button>
-                        )}
-                        {it.buffStatus === "succeeded" && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                            ✓ Đã Buff xong
-                          </span>
-                        )}
-                        {(order.status === "paid" || order.status === "processing") &&
-                          it.buffStatus &&
-                          it.buffStatus !== "succeeded" && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  const res = await fetch("/api/admin/orders", {
-                                    method: "PATCH",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({ orderId: order.id, action: "complete_buff" }),
-                                  })
-                                  if (res.ok) {
-                                    toast({ title: "Đã đánh dấu hoàn tất Buff", description: `Đơn #${order.code}` })
-                                    setCurrentOrders((prev) =>
-                                      prev.map((o) =>
-                                        o.id === order.id
-                                          ? {
-                                              ...o,
-                                              items: o.items.map((itemRow) => ({
-                                                ...itemRow,
-                                                buffStatus: itemRow.buffStatus ? "succeeded" : itemRow.buffStatus,
-                                              })),
-                                            }
-                                          : o
-                                      )
-                                    )
-                                    router.refresh()
-                                  }
-                                } catch {}
-                              }}
-                              className="px-2 py-0.5 rounded text-[10px] font-semibold bg-primary/15 text-primary border border-primary/35 hover:bg-primary/25 cursor-pointer"
-                            >
-                              ✓ Hoàn tất Buff
-                            </button>
-                          )}
-                      </div>
-                      {serialList.length > 0 ? (
-                        <div className="flex flex-wrap gap-1 max-w-sm">
-                          {serialList.map((s, sIdx) => (
-                            <span
-                              key={sIdx}
-                              className="font-mono text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded truncate"
-                            >
-                              Key: {s}
-                            </span>
-                          ))}
-                        </div>
+                    {/* Source Highlight Badge */}
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${sourceInfo.badgeClass}`}
+                    >
+                      {sourceInfo.isManual ? (
+                        <PenLine className="size-3 shrink-0" />
                       ) : (
-                        <span className="text-[11px] text-amber-400 font-medium">Chưa có serial</span>
+                        <Globe className="size-3 shrink-0" />
+                      )}
+                      <span>{sourceInfo.label}</span>
+                    </span>
+
+                    {/* Order Status Badge */}
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                        order.status === "paid"
+                          ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                          : order.status === "pending"
+                          ? "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                          : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {order.status === "paid"
+                        ? "Đã thanh toán"
+                        : order.status === "pending"
+                        ? "Chờ thanh toán"
+                        : "Đã hủy"}
+                    </span>
+
+                    {order.paymentGateway && (
+                      <span className="text-[10px] font-semibold text-muted-foreground bg-muted/40 px-2 py-0.5 rounded-md">
+                        {order.paymentGateway === "manual_admin"
+                          ? "Ghi tay Admin"
+                          : order.paymentGateway}
+                      </span>
+                    )}
+
+                    {noteParts.hasDateChange && (
+                      <span className="text-[10px] font-semibold text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-md">
+                        Đã đổi ngày
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+                    {/* Prominent Date & Time Pill */}
+                    <div
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono tabular-nums ${
+                        isSelectedDayOrder
+                          ? "bg-primary/10 border-primary/30 text-foreground"
+                          : "bg-background/60 border-border/60 text-muted-foreground"
+                      }`}
+                      title={`Ngày ghi nhận: ${dtParts.dateStr} lúc ${dtParts.timeStr}`}
+                    >
+                      <Calendar className="size-3.5 text-primary shrink-0" />
+                      <span className="font-bold text-foreground">{dtParts.dateStr}</span>
+                      {dtParts.timeStr && (
+                        <span className="text-muted-foreground text-[11px]">
+                          · {dtParts.timeStr}
+                        </span>
                       )}
                     </div>
-                  )
-                })}
 
-                {/* Direct note preview on order card */}
-                {order.note && (
-                  <div className="pt-2 border-t border-border/30 text-[11px] font-mono text-muted-foreground bg-muted/20 p-2 rounded-lg flex items-start gap-1.5">
-                    <span className="text-primary font-bold shrink-0">Note:</span>
-                    <span className="break-all">{order.note}</span>
+                    {order.couponCode && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-caramel/15 text-caramel border border-caramel/30 font-mono">
+                        <Ticket className="size-3" />
+                        {order.couponCode} (-{formatPrice(order.discountCents || 0)})
+                      </span>
+                    )}
+
+                    <div className="text-right">
+                      {order.discountCents && order.discountCents > 0 ? (
+                        <span className="text-[10px] text-muted-foreground line-through block tabular-nums">
+                          {formatPrice(order.subtotalCents || order.totalCents)}
+                        </span>
+                      ) : null}
+                      <span className="text-base font-black text-primary tabular-nums">
+                        {formatPrice(order.totalCents)}
+                      </span>
+                    </div>
+
+                    {!sourceInfo.isManual && (
+                      <a
+                        href={`/order/${order.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-semibold"
+                      >
+                        Trang khách <ExternalLink className="size-3" />
+                      </a>
+                    )}
                   </div>
-                )}
-              </div>
+                </div>
 
-              {/* Actions */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
-                {/* Status-specific advisory note */}
-                {order.status === "paid" ? (
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
-                    <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0" />
-                    <span>Đã thanh toán · Đã cộng doanh thu</span>
+                {/* Row 2: Customer Info + Items & Clean Notes */}
+                <div className="rounded-xl border border-border/60 bg-background/45 p-3.5 space-y-2.5 text-xs">
+                  {/* Customer contact line */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-muted-foreground shrink-0">
+                        {sourceInfo.isManual ? "Khách / Liên hệ:" : "Email khách:"}
+                      </span>
+                      <span className="font-semibold text-foreground truncate">
+                        {order.email}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(order.email)
+                          toast({ title: "Đã sao chép email/liên hệ", description: order.email })
+                        }}
+                        className="text-muted-foreground hover:text-primary transition-colors cursor-pointer shrink-0"
+                        title="Sao chép email/liên hệ"
+                      >
+                        <Copy className="size-3" />
+                      </button>
+                    </div>
                   </div>
-                ) : order.status === "cancelled" ? (
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground bg-muted/40 border border-border/50 px-2.5 py-1 rounded-lg">
-                    <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
-                    <span>Đơn đã hủy · Lưu vết lịch sử</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg">
-                    <Clock className="size-3.5 text-amber-400 shrink-0" />
-                    <span>Chờ nhận thanh toán</span>
-                  </div>
-                )}
 
-                <div className="flex flex-wrap items-center gap-2 ml-auto">
-                  {/* Nút Xem Lịch Sử & Chi Tiết (Luôn có cho tất cả các đơn) */}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs text-foreground border-border hover:bg-secondary cursor-pointer flex items-center gap-1.5 h-8 px-2.5"
-                    onClick={() => setHistoryOrder(order)}
-                    title="Xem chi tiết lịch sử giao dịch và đối soát"
-                  >
-                    <FileText className="size-3.5 text-primary" />
-                    <span>Lịch sử đơn</span>
-                  </Button>
+                  {/* Order items */}
+                  {order.items.map((it, idx) => {
+                    const serialList =
+                      it.serials && it.serials.length > 0
+                        ? it.serials
+                        : it.serial
+                        ? it.serial.split("\n").filter(Boolean)
+                        : []
 
-                  {/* Nút Đổi ngày ghi nhận (Cho phép lùi đơn sang ngày trước nếu nhập qua 00:00) */}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 cursor-pointer flex items-center gap-1.5 h-8 px-2.5"
-                    onClick={() => openChangeDateModal(order)}
-                    title="Đổi ngày ghi nhận doanh thu của đơn này (VD: chuyển về hôm qua)"
-                  >
-                    <Calendar className="size-3.5" />
-                    <span>Đổi ngày</span>
-                  </Button>
+                    return (
+                      <div key={idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-foreground">
+                            {it.name} {it.quantity && it.quantity > 1 ? `x${it.quantity}` : ""}
+                          </span>
+                          {(it.connectionName || it.provider) && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                              Đại lý: {it.connectionName || it.provider}
+                            </span>
+                          )}
+                          {(it.inviteCode || order.inviteCode) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const codeVal = it.inviteCode || order.inviteCode || ""
+                                navigator.clipboard?.writeText(codeVal)
+                                toast({ title: "Đã sao chép mã mời", description: codeVal })
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                              title="Bấm để sao chép nhanh mã mời"
+                            >
+                              <span>
+                                Mã mời: {it.inviteCode || order.inviteCode}
+                                {it.tokenAmountB ? ` · ${it.tokenAmountB}B` : ""}
+                              </span>
+                              <Copy className="size-3" />
+                            </button>
+                          )}
+                          {it.buffStatus === "succeeded" && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              ✓ Đã Buff xong
+                            </span>
+                          )}
+                          {(order.status === "paid" || order.status === "processing") &&
+                            it.buffStatus &&
+                            it.buffStatus !== "succeeded" && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const res = await fetch("/api/admin/orders", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ orderId: order.id, action: "complete_buff" }),
+                                    })
+                                    if (res.ok) {
+                                      toast({ title: "Đã đánh dấu hoàn tất Buff", description: `Đơn #${order.code}` })
+                                      setCurrentOrders((prev) =>
+                                        prev.map((o) =>
+                                          o.id === order.id
+                                            ? {
+                                                ...o,
+                                                items: o.items.map((itemRow) => ({
+                                                  ...itemRow,
+                                                  buffStatus: itemRow.buffStatus ? "succeeded" : itemRow.buffStatus,
+                                                })),
+                                              }
+                                            : o
+                                        )
+                                      )
+                                      router.refresh()
+                                    }
+                                  } catch {}
+                                }}
+                                className="px-2 py-0.5 rounded text-[10px] font-semibold bg-primary/15 text-primary border border-primary/35 hover:bg-primary/25 cursor-pointer"
+                              >
+                                ✓ Hoàn tất Buff
+                              </button>
+                            )}
+                        </div>
+                        {serialList.length > 0 ? (
+                          <div className="flex flex-wrap gap-1 max-w-sm">
+                            {serialList.map((s, sIdx) => (
+                              <span
+                                key={sIdx}
+                                className="font-mono text-[11px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded truncate"
+                              >
+                                Key: {s}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          !sourceInfo.isManual && (
+                            <span className="text-[11px] text-amber-400 font-medium">Chưa có serial</span>
+                          )
+                        )}
+                      </div>
+                    )
+                  })}
 
-                  {/* Nút Duyệt đã TT: CHỈ HIỂN THỊ KHI CHƯA THANH TOÁN */}
-                  {(order.status === "pending" || order.status === "partially_paid") && (
+                  {/* Clean Note & Collapsible Technical Log */}
+                  {(noteParts.readableNote || noteParts.systemLog) && (
+                    <div className="pt-2 border-t border-border/30 space-y-1.5">
+                      {noteParts.readableNote && (
+                        <div className="text-[11px] text-foreground/90 bg-muted/25 px-2.5 py-1.5 rounded-lg flex items-start gap-1.5">
+                          <span className="text-primary font-bold shrink-0">Ghi chú:</span>
+                          <span className="break-words">{noteParts.readableNote}</span>
+                        </div>
+                      )}
+                      {noteParts.systemLog && (
+                        <details className="group">
+                          <summary className="list-none inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+                            <ChevronDown className="size-3 transition-transform group-open:rotate-180" />
+                            <span>Chi tiết log hệ thống</span>
+                          </summary>
+                          <div className="mt-1 text-[10px] font-mono text-muted-foreground bg-muted/20 p-2 rounded-lg break-all">
+                            {noteParts.systemLog}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Row 3: Footer Status & Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  {/* Status-specific advisory note */}
+                  {order.status === "paid" ? (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
+                      <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0" />
+                      <span>Đã thanh toán · Cộng doanh thu ngày {dtParts.dateStr}</span>
+                    </div>
+                  ) : order.status === "cancelled" ? (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground bg-muted/40 border border-border/50 px-2.5 py-1 rounded-lg">
+                      <AlertCircle className="size-3.5 text-muted-foreground shrink-0" />
+                      <span>Đơn đã hủy · Lưu vết lịch sử</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-lg">
+                      <Clock className="size-3.5 text-amber-400 shrink-0" />
+                      <span>Chờ nhận thanh toán</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 ml-auto">
                     <Button
                       size="sm"
                       variant="outline"
-                      className="text-xs text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer h-8 px-2.5 font-semibold"
-                      onClick={() => openSettleModal(order)}
+                      className="text-xs text-foreground border-border hover:bg-secondary cursor-pointer flex items-center gap-1.5 h-8 px-2.5"
+                      onClick={() => setHistoryOrder(order)}
+                      title="Xem chi tiết lịch sử giao dịch và đối soát"
                     >
-                      Duyệt đã TT
+                      <FileText className="size-3.5 text-primary" />
+                      <span>Lịch sử đơn</span>
                     </Button>
-                  )}
 
-                  {/* Nút Hủy đơn: CHỈ HIỂN THỊ KHI CHƯA THANH TOÁN */}
-                  {(order.status === "pending" || order.status === "partially_paid") && (
                     <Button
                       size="sm"
-                      variant="ghost"
-                      className="text-xs text-destructive hover:bg-destructive/10 cursor-pointer h-8 px-2.5"
-                      onClick={() => openCancelModal(order)}
+                      variant="outline"
+                      className="text-xs text-amber-300 border-amber-500/30 hover:bg-amber-500/10 cursor-pointer flex items-center gap-1.5 h-8 px-2.5"
+                      onClick={() => openChangeDateModal(order)}
+                      title="Đổi ngày ghi nhận doanh thu của đơn này (VD: chuyển về hôm qua)"
                     >
-                      Hủy đơn
+                      <Calendar className="size-3.5" />
+                      <span>Đổi ngày</span>
                     </Button>
-                  )}
 
-                  {/* Nút Xóa đơn: Có hộp thoại xác nhận rõ ràng để tránh xóa nhầm */}
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-xs text-rose-400 border-rose-500/30 hover:bg-rose-500/10 cursor-pointer flex items-center gap-1 h-8 px-2.5"
-                    title="Xóa đơn hàng này (có bước xác nhận trước khi xóa)"
-                    onClick={() => openDeleteOrderModal(order)}
-                  >
-                    <Trash2 className="size-3.5" />
-                    <span>Xóa đơn</span>
-                  </Button>
+                    {(order.status === "pending" || order.status === "partially_paid") && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-xs text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer h-8 px-2.5 font-semibold"
+                        onClick={() => openSettleModal(order)}
+                      >
+                        Duyệt đã TT
+                      </Button>
+                    )}
+
+                    {(order.status === "pending" || order.status === "partially_paid") && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-xs text-destructive hover:bg-destructive/10 cursor-pointer h-8 px-2.5"
+                        onClick={() => openCancelModal(order)}
+                      >
+                        Hủy đơn
+                      </Button>
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs text-rose-400 border-rose-500/30 hover:bg-rose-500/10 cursor-pointer flex items-center gap-1 h-8 px-2.5"
+                      title="Xóa đơn hàng này (có bước xác nhận trước khi xóa)"
+                      onClick={() => openDeleteOrderModal(order)}
+                    >
+                      <Trash2 className="size-3.5" />
+                      <span>Xóa đơn</span>
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))
+            )
+          })
         )}
       </div>
 
