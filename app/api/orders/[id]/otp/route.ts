@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db"
 import { verifyOrderAccess } from "@/lib/order-auth"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import { getTelegramConfig } from "@/lib/telegram-config"
+import { getAccgiareActiveConnection, postAccgiareRegOtpAction } from "@/lib/accgiare-affiliate"
 
 export const dynamic = "force-dynamic"
 
@@ -10,10 +11,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params
   try {
     const ip = getClientIp(req)
-    const rate = checkRateLimit(`order_otp:${ip}:${id}`, 10, 60 * 1000)
+    const rate = checkRateLimit(`order_otp:${ip}:${id}`, 12, 60 * 1000)
     if (!rate.allowed) {
       return NextResponse.json(
-        { error: "Bạn gửi OTP quá nhanh. Vui lòng đợi 1 phút rồi thử lại." },
+        { error: "Bạn thao tác OTP quá nhanh. Vui lòng đợi 1 phút rồi thử lại." },
         { status: 429 }
       )
     }
@@ -53,12 +54,69 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
 
     const body = await req.json().catch(() => null)
+    const action = body?.action === "resend" ? "resend" : "submit"
+    const accgiareMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)\|#([^\]]+)\]/)
+    const remoteOrderId = accgiareMatch?.[1]?.trim() || ""
+    const remoteNum = accgiareMatch?.[2]?.trim() || ""
+    const remoteRef = remoteOrderId ? `#${remoteNum} (${remoteOrderId})` : "Chưa có mã nguồn"
+
+    if (action === "resend") {
+      if (!remoteOrderId) {
+        return NextResponse.json(
+          { error: "Đơn hàng đang được khởi tạo, vui lòng đợi vài giây rồi thử gửi lại OTP." },
+          { status: 400 }
+        )
+      }
+      const { config: accgiareConfig } = await getAccgiareActiveConnection()
+      if (!accgiareConfig) {
+        return NextResponse.json(
+          { error: "Chưa kết nối kênh xử lý tự động. Vui lòng liên hệ Zalo hỗ trợ." },
+          { status: 503 }
+        )
+      }
+
+      const resendRes = await postAccgiareRegOtpAction(accgiareConfig, remoteOrderId, { action: "resend" })
+      if (!resendRes.success) {
+        return NextResponse.json(
+          { error: resendRes.error || "Không thể yêu cầu gửi lại mã OTP lúc này." },
+          { status: 400 }
+        )
+      }
+
+      return NextResponse.json({
+        ok: true,
+        action: "resend",
+        message: resendRes.message || "Đã gửi yêu cầu cấp lại mã OTP mới về Gmail.",
+      })
+    }
+
     const otp = typeof body?.otp === "string" ? body.otp.replace(/\D/g, "").trim() : ""
     if (!/^\d{6}$/.test(otp)) {
       return NextResponse.json(
         { error: "Vui lòng nhập đúng mã OTP gồm 6 chữ số từ Gmail." },
         { status: 400 }
       )
+    }
+
+    // Forward OTP directly to AccGiaRe /api/orders/:remoteOrderId/reg-otp when available
+    let forwardedToProvider = false
+    let providerMessage: string | undefined
+    if (remoteOrderId) {
+      const { config: accgiareConfig } = await getAccgiareActiveConnection()
+      if (accgiareConfig) {
+        const submitRes = await postAccgiareRegOtpAction(accgiareConfig, remoteOrderId, {
+          action: "submit",
+          otp_code: otp,
+        })
+        if (!submitRes.success) {
+          return NextResponse.json(
+            { error: submitRes.error || "Mã OTP không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại." },
+            { status: 400 }
+          )
+        }
+        forwardedToProvider = true
+        providerMessage = submitRes.message
+      }
     }
 
     const submittedAt = new Date().toISOString()
@@ -74,8 +132,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       data: { note: nextNote },
     })
 
-    const accgiareMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)\|#([^\]]+)\]/)
-    const remoteRef = accgiareMatch ? `#${accgiareMatch[2]} (${accgiareMatch[1]})` : "Chưa có mã nguồn"
     const itemSummary = order.items.map((it) => it.variantName || it.productName).join(", ")
 
     // Create Admin Notification
@@ -84,7 +140,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         data: {
           type: "stock_status",
           title: `OTP Muse VIP #${order.code}: ${otp}`,
-          message: `Khách ${order.email} đã nhập OTP ${otp} cho ${itemSummary}. Đơn nguồn: ${remoteRef}.`,
+          message: `${forwardedToProvider ? "Đã tự động đẩy" : "Khách đã nhập"} OTP ${otp} cho ${itemSummary} (${order.email}). Đơn nguồn: ${remoteRef}.`,
           link: "/admin/orders",
         },
       })
@@ -92,17 +148,17 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       // Non-fatal
     }
 
-    // Send instant Telegram alert so Admin can enter OTP on AccGiaRe immediately
+    // Send Telegram alert
     try {
       const { botToken, chatId } = await getTelegramConfig()
       if (botToken && chatId) {
         const msg =
-          `🔐 *KHÁCH ĐÃ NHẬP OTP MUSE VIP*\n\n` +
+          `🔐 *${forwardedToProvider ? "ĐÃ ĐẨY TỰ ĐỘNG OTP MUSE VIP" : "KHÁCH ĐÃ NHẬP OTP MUSE VIP"}*\n\n` +
           `📦 Mã đơn: \`${order.code}\`\n` +
           `📧 Gmail: ${order.email}\n` +
           `🔑 Mã OTP: \`${otp}\`\n` +
           `🏷️ Gói: ${itemSummary}\n` +
-          `🔗 Đơn AccGiaRe: ${remoteRef}`
+          `🔗 Đơn nguồn: ${remoteRef}`
 
         await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
           method: "POST",
@@ -123,6 +179,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       ok: true,
       otp,
       submittedAt,
+      forwardedToProvider,
+      message: providerMessage || "Đã gửi mã OTP thành công!",
     })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Lỗi gửi mã OTP"

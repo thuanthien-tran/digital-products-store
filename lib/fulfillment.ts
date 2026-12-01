@@ -1078,6 +1078,8 @@ export async function fulfillOrder(
               createAccgiareOrder,
               getAccgiareActiveConnection,
               getAccgiareOrderStatus,
+              getAccgiareRegStatus,
+              isAccgiareRegJobCompleted,
             } = await import('./accgiare-affiliate')
             const { decryptSecret } = await import('./crypto')
 
@@ -1149,15 +1151,49 @@ export async function fulfillOrder(
                 }
                 totalDelivered += alreadyDelivered + localDelivered + remainingNeeded
               } else if (apiRes.status === 'delivered' || apiRes.status === 'completed') {
-                await db.serial.create({
-                  data: {
-                    variantId: item.variantId,
-                    orderItemId: item.id,
-                    content: `Đơn #${remoteNum} đã hoàn tất kích hoạt cho Gmail ${order.email}.`,
-                    status: 'sold',
-                  },
-                })
-                totalDelivered += alreadyDelivered + localDelivered + remainingNeeded
+                const isMuseVipService =
+                  item.product.deliveryType === 'service' || Boolean(order.note?.includes('[MUSE_VIP]'))
+
+                if (isMuseVipService) {
+                  const regRes = await getAccgiareRegStatus(accgiareConfig, remoteOrderId)
+                  if (regRes.success && isAccgiareRegJobCompleted(regRes.job)) {
+                    const inviteSuffix = regRes.job?.invite_code ? ` · Mã mời: ${regRes.job.invite_code}` : ''
+                    await db.serial.create({
+                      data: {
+                        variantId: item.variantId,
+                        orderItemId: item.id,
+                        content: `Đơn #${remoteNum} đã hoàn tất kích hoạt cho Gmail ${order.email}${inviteSuffix}.`,
+                        status: 'sold',
+                      },
+                    })
+                    totalDelivered += alreadyDelivered + localDelivered + remainingNeeded
+                  } else {
+                    if (!existingRemoteOrderId) {
+                      try {
+                        await db.adminNotification.create({
+                          data: {
+                            connectionId: item.connectionId || item.variant?.connectionId || null,
+                            type: 'stock_status',
+                            title: `Đơn Muse VIP #${order.code} chờ xử lý OTP`,
+                            message: `Khách ${order.email} vừa thanh toán ${item.variantName}. Đơn nguồn #${remoteNum} (${remoteOrderId}) đang chờ xác thực OTP.`,
+                            link: '/admin/orders',
+                          },
+                        })
+                      } catch {}
+                    }
+                    totalDelivered += alreadyDelivered + localDelivered
+                  }
+                } else {
+                  await db.serial.create({
+                    data: {
+                      variantId: item.variantId,
+                      orderItemId: item.id,
+                      content: `Đơn #${remoteNum} đã hoàn tất kích hoạt cho Gmail ${order.email}.`,
+                      status: 'sold',
+                    },
+                  })
+                  totalDelivered += alreadyDelivered + localDelivered + remainingNeeded
+                }
               } else {
                 // Service order queued / awaiting Gmail OTP on AccGiaRe
                 if (!existingRemoteOrderId) {

@@ -145,6 +145,45 @@ export default async function OrderPage({ params, searchParams }: Props) {
   const otpMatch = (order.note || "").match(/\[MUSE_OTP:(\d{6})\|([^\]]+)\]/)
   const submittedOtp = canViewCredentials && otpMatch ? otpMatch[1] : null
   const isMuseVipService = Boolean(order.note?.includes("[MUSE_VIP]"))
+  const accgiareTagMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)/)
+  const remoteOrderId = accgiareTagMatch?.[1]?.trim() || ""
+  const hasPendingMuseDelivery =
+    isMuseVipService && items.some((it) => !it.serials || it.serials.length === 0)
+
+  let initialMuseRegJob: {
+    status?: string
+    step?: number
+    otp_submitted?: boolean
+    otp_error?: string
+    error_message?: string
+    queue_position?: number
+    pending_ahead?: number
+    resend_pending?: boolean
+  } | null = null
+
+  if (canViewCredentials && hasPendingMuseDelivery && remoteOrderId) {
+    try {
+      const { getAccgiareActiveConnection, getAccgiareRegStatus } = await import("@/lib/accgiare-affiliate")
+      const { config: accgiareConfig } = await getAccgiareActiveConnection()
+      if (accgiareConfig) {
+        const regRes = await getAccgiareRegStatus(accgiareConfig, remoteOrderId)
+        if (regRes.success && regRes.job) {
+          initialMuseRegJob = {
+            status: regRes.job.status || "",
+            step: regRes.job.step ?? 0,
+            otp_submitted: Boolean(regRes.job.otp_submitted),
+            otp_error: regRes.job.otp_error || "",
+            error_message: regRes.job.error_message || "",
+            queue_position: regRes.job.queue_position ?? 0,
+            pending_ahead: regRes.job.pending_ahead ?? 0,
+            resend_pending: Boolean(regRes.job.resend_pending),
+          }
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -169,6 +208,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
           items={items}
           isMuseVipService={isMuseVipService}
           initialSubmittedOtp={submittedOtp}
+          initialMuseRegJob={initialMuseRegJob}
         />
       </main>
       <Footer initialSettings={settings} />

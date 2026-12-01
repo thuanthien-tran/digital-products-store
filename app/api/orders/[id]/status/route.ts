@@ -157,6 +157,38 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     const otpMatch = (order.note || "").match(/\[MUSE_OTP:(\d{6})\|([^\]]+)\]/)
     const submittedOtp = hasOrderAccess && otpMatch ? otpMatch[1] : null
+    const accgiareTagMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)/)
+    const remoteOrderId = accgiareTagMatch?.[1]?.trim() || ""
+    const isMuseVipOrder =
+      Boolean(order.note?.includes("[MUSE_VIP]")) ||
+      currentItems.some((it) => /chính chủ/i.test(`${it.product.name} ${it.variant.name}`))
+    const hasPendingMuseDelivery =
+      isMuseVipOrder && currentItems.some((it) => it.serials.length < it.quantity)
+
+    let museRegJob: Record<string, unknown> | null = null
+    if (hasOrderAccess && hasPendingMuseDelivery && remoteOrderId) {
+      try {
+        const { getAccgiareActiveConnection, getAccgiareRegStatus } = await import("@/lib/accgiare-affiliate")
+        const { config: accgiareConfig } = await getAccgiareActiveConnection()
+        if (accgiareConfig) {
+          const regRes = await getAccgiareRegStatus(accgiareConfig, remoteOrderId)
+          if (regRes.success && regRes.job) {
+            museRegJob = {
+              status: regRes.job.status || "",
+              step: regRes.job.step ?? 0,
+              otp_submitted: Boolean(regRes.job.otp_submitted),
+              otp_error: regRes.job.otp_error || "",
+              error_message: regRes.job.error_message || "",
+              queue_position: regRes.job.queue_position ?? 0,
+              pending_ahead: regRes.job.pending_ahead ?? 0,
+              resend_pending: Boolean(regRes.job.resend_pending),
+            }
+          }
+        }
+      } catch {
+        // Non-fatal reg-status probe
+      }
+    }
 
     const response = NextResponse.json({
       id: order.id,
@@ -169,6 +201,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       totalPaid,
       remainingCents,
       submittedOtp,
+      museRegJob,
       items: currentItems.map((item) => {
         const serialContents = item.serials.map((s) => s.content)
         // INVARIANT: Reveal serials only if order is paid AND requester is verified owner or admin

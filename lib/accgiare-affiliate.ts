@@ -409,3 +409,135 @@ export async function getAccgiareOrderStatus(
     return { success: false, error: msg }
   }
 }
+
+export interface AccgiareRegJob {
+  id?: number
+  order_ref?: string
+  target_email?: string
+  auto_buff_count?: number
+  status?: string
+  step?: number
+  phase?: string
+  otp_submitted?: boolean
+  otp_purpose?: string
+  otp_error?: string
+  otp_expires_at?: number
+  resend_pending?: boolean
+  invite_code?: string
+  buff_order_ref?: string
+  error_code?: string
+  error_message?: string
+  queue_position?: number
+  pending_ahead?: number
+  created_at?: string | null
+  started_at?: string | null
+  finished_at?: string | null
+}
+
+export function getAccgiareWebOrigin(rawUrl?: string | null): string {
+  const normalized = normalizeAccgiareBaseUrl(rawUrl)
+  try {
+    return new URL(normalized).origin
+  } catch {
+    return 'https://accgiare.id.vn'
+  }
+}
+
+export function isAccgiareRegJobCompleted(job?: AccgiareRegJob | null): boolean {
+  if (!job) return false
+  const st = (job.status || '').toLowerCase()
+  if (st === 'completed' || st === 'done' || st === 'succeeded' || st === 'success') {
+    return true
+  }
+  return Boolean(job.finished_at && !job.error_code && !job.error_message)
+}
+
+/**
+ * GET /api/orders/:orderId/reg-status - Kiểm tra tiến trình đăng ký Muse VIP & trạng thái chờ OTP
+ */
+export async function getAccgiareRegStatus(
+  config: AccgiareConfig,
+  orderId: string
+): Promise<{ success: boolean; found?: boolean; job?: AccgiareRegJob; error?: string }> {
+  const origin = getAccgiareWebOrigin(config.baseUrl)
+  const timeoutMs = config.timeoutMs || 8000
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+  try {
+    const res = await fetch(`${origin}/api/orders/${encodeURIComponent(orderId)}/reg-status`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    clearTimeout(timer)
+
+    const json = await res.json().catch(() => null)
+    if (!res.ok || json?.success === false) {
+      return {
+        success: false,
+        error: String(json?.error || json?.message || `AccGiaRe reg-status HTTP ${res.status}`),
+      }
+    }
+
+    return {
+      success: true,
+      found: Boolean(json?.found),
+      job: (json?.job as AccgiareRegJob) || undefined,
+    }
+  } catch (err: unknown) {
+    clearTimeout(timer)
+    const msg = err instanceof Error ? err.message : 'Lỗi kiểm tra tiến trình OTP AccGiaRe'
+    return { success: false, error: msg }
+  }
+}
+
+/**
+ * POST /api/orders/:orderId/reg-otp - Đẩy trực tiếp mã OTP 6 số (hoặc yêu cầu gửi lại OTP) sang AccGiaRe
+ */
+export async function postAccgiareRegOtpAction(
+  config: AccgiareConfig,
+  orderId: string,
+  payload: { action: 'submit'; otp_code: string } | { action: 'resend' }
+): Promise<{ success: boolean; message?: string; error?: string }> {
+  const origin = getAccgiareWebOrigin(config.baseUrl)
+  const timeoutMs = config.timeoutMs || 12000
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+  try {
+    const res = await fetch(`${origin}/api/orders/${encodeURIComponent(orderId)}/reg-otp`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    clearTimeout(timer)
+
+    const json = await res.json().catch(() => null)
+    if (!res.ok || json?.success === false) {
+      return {
+        success: false,
+        error: String(json?.error || json?.message || `AccGiaRe reg-otp HTTP ${res.status}`),
+      }
+    }
+
+    return {
+      success: true,
+      message: typeof json?.message === 'string' ? json.message : undefined,
+    }
+  } catch (err: unknown) {
+    clearTimeout(timer)
+    const msg = err instanceof Error ? err.message : 'Lỗi gửi OTP sang AccGiaRe'
+    return { success: false, error: msg }
+  }
+}
