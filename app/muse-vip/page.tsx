@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `Tạo Tài Khoản Muse AI Chính Chủ | ${siteName}`,
     description:
-      "Đăng ký tài khoản Muse AI chính chủ (Muse Trắng hoặc kèm Buff 30B) trực tiếp bằng Gmail của bạn với thanh toán VietQR.",
+      "Hướng dẫn tạo tài khoản Muse AI chính chủ (Muse Trắng hoặc kèm Buff 30B) trên Gmail của bạn, hỗ trợ tạo trực tiếp qua Zalo.",
   }
 }
 
@@ -65,12 +65,12 @@ export default async function MuseVipPage() {
             </h1>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.05] border border-white/12 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
               <Sparkles className="size-3" />
-              <span>Gmail Chính Chủ · Auto API</span>
+              <span>Gmail Chính Chủ · Hỗ trợ qua Zalo</span>
             </span>
           </div>
 
           <p className="text-xs sm:text-sm text-white/65">
-            Chọn gói Tạo tài khoản Muse chính chủ (Muse Trắng hoặc kèm sẵn Buff 30B) trên Gmail của bạn, thanh toán nhanh bằng VietQR.
+            Xem bảng gói Tạo tài khoản Muse chính chủ (Muse Trắng hoặc kèm sẵn Buff 30B) và hướng dẫn chi tiết, sau đó nhắn Zalo Admin để được tạo trực tiếp trên Gmail của bạn.
           </p>
         </div>
 
