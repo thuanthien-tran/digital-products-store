@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server"
 import { prisma, ensureDatabaseSchema } from "@/lib/db"
-import { createCtvToken } from "@/lib/auth"
+import { createCtvToken, checkLoginRateLimit } from "@/lib/auth"
+import { timingSafeEqualStr } from "@/lib/password"
+import { getClientIp } from "@/lib/rate-limit"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(req: Request) {
   try {
+    const clientIp = getClientIp(req)
+    if (!checkLoginRateLimit(`ctv_pin:${clientIp}`, 8, 15 * 60 * 1000)) {
+      return NextResponse.json(
+        { error: "Bạn nhập sai mã PIN quá nhiều lần. Vui lòng thử lại sau 15 phút." },
+        { status: 429 }
+      )
+    }
+
     await ensureDatabaseSchema()
     const body = await req.json().catch(() => ({}))
     const pin = (body.pin || "").toString().trim()
@@ -15,8 +25,8 @@ export async function POST(req: Request) {
     }
 
     const settings = await prisma.siteSettings.findFirst()
-    const ctvAccessEnabled = (settings as any)?.ctvAccessEnabled !== false
-    const expectedPin = (settings as any)?.ctvPin || "888888"
+    const ctvAccessEnabled = settings?.ctvAccessEnabled !== false
+    const expectedPin = settings?.ctvPin || "888888"
 
     if (!ctvAccessEnabled) {
       return NextResponse.json(
@@ -25,7 +35,7 @@ export async function POST(req: Request) {
       )
     }
 
-    if (pin !== expectedPin) {
+    if (!timingSafeEqualStr(pin, String(expectedPin))) {
       return NextResponse.json({ error: "Mã PIN không chính xác. Vui lòng thử lại!" }, { status: 401 })
     }
 

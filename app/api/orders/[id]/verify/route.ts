@@ -1,12 +1,21 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { reconcileOrderPayment } from "@/lib/payment-reconcile"
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   try {
+    const ip = getClientIp(req)
+    const rate = checkRateLimit(`verify_order:${ip}:${id}`, 12, 60 * 1000)
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Bạn thao tác kiểm tra quá nhanh. Vui lòng đợi vài giây rồi thử lại." },
+        { status: 429 }
+      )
+    }
     const order = await prisma.order.findUnique({
       where: { id },
       include: { payments: true },
