@@ -331,8 +331,8 @@ export function BuffMuseClient({
                 3
               </span>
               <div>
-                <strong className="text-white/95 block mb-0.5">Kích hoạt Buff qua API</strong>
-                Lệnh bơm tự động chạy và cập nhật tiến độ trực tiếp trên trang đơn hàng.
+                <strong className="text-white/95 block mb-0.5">Nạp Token tự động</strong>
+                Cộng Token vào tài khoản và hiển thị tiến độ ngay trên trang đơn hàng.
               </div>
             </li>
           </ol>

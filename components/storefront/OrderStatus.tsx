@@ -81,8 +81,8 @@ export function OrderStatus({
   const [qrLoaded, setQrLoaded] = useState(true)
   const [verifying, setVerifying] = useState(false)
 
-  // 30-minute (1800s) countdown timer
-  const ORDER_TIMEOUT_SECONDS = 30 * 60
+  // 10-minute (600s) countdown timer
+  const ORDER_TIMEOUT_SECONDS = 10 * 60
   const [secondsLeft, setSecondsLeft] = useState<number>(ORDER_TIMEOUT_SECONDS)
 
   // Remember order on this browser for quick re-open on /lookup
@@ -236,285 +236,293 @@ export function OrderStatus({
     }
   }
 
-  // CASE 1: ĐÃ THANH TOÁN THÀNH CÔNG (Hiển thị Serial/Key)
+  // CASE 1: ĐÃ THANH TOÁN THÀNH CÔNG (Unified Digital Receipt Card)
   if (status === "paid") {
     return (
-      <div className="space-y-6">
-        {/* Status Confirmation Banner */}
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-left flex items-start gap-3.5">
-          <CheckCircle2 className="size-5 text-emerald-400 shrink-0 mt-0.5" strokeWidth={2} />
-          <div className="space-y-1">
-            <h2 className="text-base font-bold text-foreground">Thanh toán thành công</h2>
-            <p className="text-xs text-muted-foreground leading-relaxed flex flex-wrap items-center gap-1.5">
-              <span>Đơn hàng</span>
-              <button
-                type="button"
-                onClick={() => copyText(orderCode, "paid-order-code")}
-                className="inline-flex items-center gap-1 font-mono font-semibold text-foreground bg-background/60 hover:bg-background px-1.5 py-0.5 rounded border border-border/70 cursor-pointer"
-                title="Sao chép mã đơn"
-              >
-                <span>#{orderCode}</span>
-                {copiedKey === "paid-order-code" ? (
-                  <Check className="size-3 text-emerald-400" />
-                ) : (
-                  <Copy className="size-3 text-muted-foreground" />
-                )}
-              </button>
-              <span>đã được ghi nhận. Thông tin tài khoản được lưu trực tiếp dưới đây.</span>
-            </p>
+      <div className="max-w-3xl mx-auto space-y-3">
+        <div className="rounded-2xl border border-[#24353D] bg-[#111B20] overflow-hidden shadow-[0_18px_42px_-20px_rgba(0,0,0,0.9)]">
+          {/* Top Emerald Confirmation Strip */}
+          <div className="border-b border-emerald-500/25 bg-emerald-500/[0.09] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="size-8 rounded-xl bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="size-4.5 text-emerald-400" strokeWidth={2.2} />
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-[#F3F6F8] leading-snug">
+                  Thanh toán thành công
+                </h2>
+                <p className="text-[11.5px] sm:text-xs text-[#9BAAB2]">
+                  Thông tin bàn giao đã được ghi nhận và lưu trực tiếp bên dưới.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => copyText(orderCode, "paid-order-code")}
+              className="self-start sm:self-auto inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[#F3F6F8] bg-[#0B1216] hover:bg-[#18252B] px-2.5 py-1.5 rounded-lg border border-[#24353D] cursor-pointer transition-colors shrink-0"
+              title="Sao chép mã đơn"
+            >
+              <span>#{orderCode}</span>
+              {copiedKey === "paid-order-code" ? (
+                <Check className="size-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="size-3.5 text-[#9BAAB2]" />
+              )}
+            </button>
           </div>
-        </div>
 
-        {/* Serials / Credentials List */}
-        <div className="space-y-4">
-          {currentItems.map((item, idx) => {
-            const serialList =
-              item.serials && item.serials.length > 0
-                ? item.serials
-                : item.serial
-                ? item.serial.split("\n").filter(Boolean)
-                : []
+          {/* Items & Credentials / Buff Progress */}
+          <div className="p-4 sm:p-5 space-y-4">
+            {currentItems.map((item, idx) => {
+              const serialList =
+                item.serials && item.serials.length > 0
+                  ? item.serials
+                  : item.serial
+                  ? item.serial.split("\n").filter(Boolean)
+                  : []
 
-            return (
-              <div key={idx} className="rounded-xl border border-border bg-card p-5 space-y-4">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div>
-                    <h3 className="font-semibold text-sm text-foreground">{item.productName}</h3>
-                    <p className="text-xs text-muted-foreground">{item.variantName}</p>
+              return (
+                <div key={idx} className="space-y-3 border-b border-[#24353D]/70 pb-4 last:border-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="font-semibold text-sm text-[#F3F6F8] truncate">{item.productName}</h3>
+                      <p className="text-xs text-[#9BAAB2] truncate">{item.variantName}</p>
+                    </div>
+                    <span className="text-sm font-bold text-[#EAB067] tabular-nums shrink-0">
+                      {formatPrice(item.priceCents)}
+                    </span>
                   </div>
-                  <span className="text-sm font-bold text-foreground">{formatPrice(item.priceCents)}</span>
-                </div>
 
-                {/* Buff Token Muse AI Status Display */}
-                {(item.buffFulfillment || item.tokenAmountB) ? (
-                  <div className="space-y-3 p-4 rounded-xl border border-caramel/30 bg-caramel/5">
-                    <div className="flex items-center justify-between pb-2 border-b border-caramel/20">
-                      <span className="text-xs font-bold text-caramel uppercase tracking-wider flex items-center gap-1.5">
-                        <Zap className="size-3.5" />
-                        Tiến trình nạp Token Muse AI
-                      </span>
-                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                        item.buffFulfillment?.status === 'succeeded'
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                          : item.buffFulfillment?.status === 'failed' || item.buffFulfillment?.status === 'needs_review'
-                          ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                          : 'bg-caramel/20 text-caramel border border-caramel/40 animate-pulse'
-                      }`}>
-                        {item.buffFulfillment?.status === 'succeeded'
-                          ? '✓ Đã hoàn tất'
-                          : item.buffFulfillment?.status === 'needs_review'
-                          ? 'Cần kiểm tra bù'
-                          : item.buffFulfillment?.status === 'failed'
-                          ? 'Cần hỗ trợ'
-                          : item.buffFulfillment?.usedMethod === 'manual_queue'
-                          ? '⏳ Chờ Admin nạp'
-                          : 'Đang xử lý tự động'}
-                      </span>
-                    </div>
-
-                    {/* Live Progress Bar (shown for auto providers or once succeeded) */}
-                    {item.buffFulfillment &&
-                      (item.buffFulfillment.usedMethod !== "manual_queue" ||
-                        item.buffFulfillment.status === "succeeded") && (
-                      <div className="space-y-1">
-                        {(() => {
-                          const targetB = item.buffFulfillment.tokenAmountB || item.tokenAmountB || 1
-                          const doneB =
-                            item.buffFulfillment.status === "succeeded"
-                              ? targetB
-                              : Math.min(targetB, item.buffFulfillment.completedB ?? 0)
-                          const pct = Math.max(0, Math.min(100, Math.round((doneB / targetB) * 100)))
-                          return (
-                            <>
-                              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                <span>Tiến độ nạp:</span>
-                                <span className="font-mono font-semibold text-foreground">
-                                  {doneB}/{targetB}B ({pct}%)
-                                </span>
-                              </div>
-                              <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
-                                <div
-                                  style={{ width: `${pct}%` }}
-                                  className={`h-full rounded-full transition-[width] duration-300 ${
-                                    item.buffFulfillment.status === "succeeded"
-                                      ? "bg-emerald-400"
-                                      : item.buffFulfillment.status === "failed" ||
-                                        item.buffFulfillment.status === "needs_review"
-                                      ? "bg-rose-400"
-                                      : "bg-primary"
-                                  }`}
-                                />
-                              </div>
-                            </>
-                          )
-                        })()}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      <div className="p-2.5 rounded-lg bg-secondary/50 border border-border">
-                        <span className="text-muted-foreground block text-[11px]">Gói nạp:</span>
-                        <strong className="text-foreground text-sm font-bold">
-                          {item.tokenAmountB || item.buffFulfillment?.tokenAmountB}B Token (~{(item.tokenAmountB || item.buffFulfillment?.tokenAmountB || 1)} tỷ Token)
-                        </strong>
+                  {/* Buff Token Muse AI Status Display */}
+                  {(item.buffFulfillment || item.tokenAmountB) ? (
+                    <div className="space-y-2.5 p-3.5 rounded-xl border border-[#EAB067]/30 bg-[#0B1216]">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#24353D]">
+                        <span className="text-[11px] font-bold text-[#EAB067] uppercase tracking-wider flex items-center gap-1.5">
+                          <Zap className="size-3.5" />
+                          <span>Tiến trình nạp Token Muse AI</span>
+                        </span>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          item.buffFulfillment?.status === 'succeeded'
+                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                            : item.buffFulfillment?.status === 'failed' || item.buffFulfillment?.status === 'needs_review'
+                            ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                            : 'bg-[#EAB067]/20 text-[#EAB067] border border-[#EAB067]/40 animate-pulse'
+                        }`}>
+                          {item.buffFulfillment?.status === 'succeeded'
+                            ? '✓ Đã hoàn tất'
+                            : item.buffFulfillment?.status === 'needs_review'
+                            ? 'Cần kiểm tra bù'
+                            : item.buffFulfillment?.status === 'failed'
+                            ? 'Cần hỗ trợ'
+                            : item.buffFulfillment?.usedMethod === 'manual_queue'
+                            ? '⏳ Chờ Admin nạp'
+                            : 'Đang xử lý tự động'}
+                        </span>
                       </div>
 
-                      <div className="p-2.5 rounded-lg bg-secondary/50 border border-border flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-muted-foreground block text-[11px]">Mã mời (Invite Code):</span>
-                          <strong className="text-caramel font-mono text-sm tracking-wider">
-                            {item.inviteCode || item.buffFulfillment?.inviteCode || 'N/A'}
-                          </strong>
+                      {item.buffFulfillment &&
+                        (item.buffFulfillment.usedMethod !== "manual_queue" ||
+                          item.buffFulfillment.status === "succeeded") && (
+                        <div className="space-y-1">
+                          {(() => {
+                            const targetB = item.buffFulfillment.tokenAmountB || item.tokenAmountB || 1
+                            const doneB =
+                              item.buffFulfillment.status === "succeeded"
+                                ? targetB
+                                : Math.min(targetB, item.buffFulfillment.completedB ?? 0)
+                            const pct = Math.max(0, Math.min(100, Math.round((doneB / targetB) * 100)))
+                            return (
+                              <>
+                                <div className="flex items-center justify-between text-[11px] text-[#9BAAB2]">
+                                  <span>Tiến độ nạp:</span>
+                                  <span className="font-mono font-bold text-[#F3F6F8]">
+                                    {doneB}/{targetB}B ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-[#18252B] overflow-hidden">
+                                  <div
+                                    className={`h-full transition-all duration-500 ${
+                                      item.buffFulfillment.status === 'succeeded'
+                                        ? 'bg-emerald-500'
+                                        : 'bg-[#EAB067]'
+                                    }`}
+                                    style={{ width: `${Math.max(4, pct)}%` }}
+                                  />
+                                </div>
+                              </>
+                            )
+                          })()}
                         </div>
-                        {(item.inviteCode || item.buffFulfillment?.inviteCode) && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              copyText(
-                                item.inviteCode || item.buffFulfillment?.inviteCode || "",
-                                `invite-${idx}`
-                              )
-                            }
-                            className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer"
-                            aria-label="Sao chép mã mời"
-                            title="Sao chép mã mời"
-                          >
-                            {copiedKey === `invite-${idx}` ? (
-                              <Check className="size-4 text-emerald-400" />
-                            ) : (
-                              <Copy className="size-4" />
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                      )}
 
-                    {item.buffFulfillment?.providerOrderCode && (
-                      <div className="text-[11px] text-muted-foreground flex items-center justify-between pt-1">
-                        <span>Mã vận đơn đại lý:</span>
-                        <span className="font-mono text-foreground font-semibold">#{item.buffFulfillment.providerOrderCode}</span>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="p-2.5 rounded-lg bg-[#111B20] border border-[#24353D]">
+                          <span className="text-[10.5px] text-[#9BAAB2] block">Gói nạp</span>
+                          <span className="font-bold text-[#F3F6F8]">
+                            {item.buffFulfillment?.tokenAmountB || item.tokenAmountB || 1}B Token
+                          </span>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-[#111B20] border border-[#24353D] flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10.5px] text-[#9BAAB2] block">Mã mời</span>
+                            <span className="font-mono font-bold text-[#EAB067] truncate block">
+                              {item.buffFulfillment?.inviteCode || item.inviteCode || "—"}
+                            </span>
+                          </div>
+                          {(item.buffFulfillment?.inviteCode || item.inviteCode) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(item.buffFulfillment?.inviteCode || item.inviteCode || "", `invite-${idx}`)
+                              }
+                              className="p-1.5 rounded-md hover:bg-[#18252B] text-[#9BAAB2] hover:text-white shrink-0 cursor-pointer"
+                              aria-label="Sao chép mã mời"
+                            >
+                              {copiedKey === `invite-${idx}` ? (
+                                <Check className="size-3.5 text-emerald-400" />
+                              ) : (
+                                <Copy className="size-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    )}
 
-                    {item.buffFulfillment?.status === 'succeeded' ? (
-                      <div className="space-y-1.5">
-                        <p className="text-xs text-emerald-400 font-medium">
-                          ✓ Lệnh nạp token đã hoàn tất thành công. Vui lòng mở tài khoản Muse AI của bạn để kiểm tra số dư token!
-                        </p>
-                        {item.buffFulfillment.buffNote && (
-                          <p className="text-xs text-foreground/90 bg-secondary/50 border border-border/70 rounded-lg px-2.5 py-1.5">
-                            <span className="text-muted-foreground">Ghi chú: </span>
-                            {item.buffFulfillment.buffNote}
-                          </p>
-                        )}
-                      </div>
-                    ) : item.buffFulfillment?.status === 'failed' || item.buffFulfillment?.status === 'needs_review' ? (
-                      <p className="text-xs text-rose-400">
-                        {item.buffFulfillment.errorMessage || 'Lệnh nạp đang được hỗ trợ viên kiểm tra lại.'}
-                      </p>
-                    ) : item.buffFulfillment?.usedMethod === 'manual_queue' ? (
-                      <div className="space-y-2.5">
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          ✓ Đã nhận thanh toán! Thông tin <strong className="text-foreground">Mã mời &amp; Số lượng Token</strong> đã được gửi thông báo tới Admin để tiến hành nạp cho bạn ngay.
-                        </p>
-                        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200/95 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <p className="leading-relaxed">
-                            ⏳ Hệ thống đã tiếp nhận đơn Buff vào hàng chờ (thời gian xử lý dự kiến <strong className="text-amber-100">5–10 phút</strong>). Nếu quá 10 phút tài khoản vẫn chưa cộng Token, bạn vui lòng <strong className="text-amber-100">liên hệ Admin</strong> để được kiểm tra trực tiếp.
-                          </p>
+                      {item.buffFulfillment?.providerOrderCode && (
+                        <div className="flex items-center justify-between text-[11px] text-[#9BAAB2]">
+                          <span>Mã vận đơn đại lý:</span>
+                          <span className="font-mono text-[#F3F6F8] font-medium truncate max-w-[240px]">
+                            #{item.buffFulfillment.providerOrderCode}
+                          </span>
+                        </div>
+                      )}
+
+                      {item.buffFulfillment?.status === 'succeeded' ? (
+                        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-300 leading-relaxed">
+                          <p>✓ Lệnh nạp token đã hoàn tất. Mở tài khoản Muse AI để kiểm tra số dư!</p>
+                          {item.buffFulfillment.buffNote && (
+                            <p className="mt-1 text-emerald-200 font-medium">{item.buffFulfillment.buffNote}</p>
+                          )}
+                        </div>
+                      ) : item.buffFulfillment?.status === 'needs_review' || item.buffFulfillment?.status === 'failed' ? (
+                        <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300 space-y-1.5">
+                          <p>⚠ {item.buffFulfillment.errorMessage || "Đơn nạp cần kiểm tra thêm từ Admin."}</p>
                           <a
-                            href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(
-                              `Chào Admin, mình cần kiểm tra đơn Buff #${orderCode} (${item.tokenAmountB || item.buffFulfillment?.tokenAmountB || ""}B - Mã mời: ${item.inviteCode || item.buffFulfillment?.inviteCode || ""})`
-                            )}`}
+                            href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, đơn Buff Muse #${orderCode} cần hỗ trợ kiểm tra bù.`)}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-[11px] whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
+                            className="inline-flex items-center gap-1.5 font-semibold text-[#EAB067] hover:underline"
                           >
                             <MessageCircle className="size-3.5" />
-                            <span>Liên hệ Admin</span>
+                            <span>Nhắn Zalo hỗ trợ ngay ↗</span>
                           </a>
                         </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground leading-relaxed">
-                        ⚡ Hệ thống đang tự động nạp token vào tài khoản Muse AI của bạn theo mã mời đã cung cấp. Vui lòng giữ nguyên trang hoặc kiểm tra lại sau ít phút.
-                      </p>
-                    )}
-                  </div>
-                ) : serialList.length > 0 ? (
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider block">
-                      Thông tin tài khoản bàn giao ({serialList.length} mục)
-                    </label>
-                    <div className="space-y-2">
-                      {serialList.map((serialContent, sIdx) => (
-                        <div
-                          key={sIdx}
-                          className="relative rounded-lg border border-border bg-secondary/60 p-3.5 font-mono text-xs sm:text-sm text-foreground break-all select-all flex items-center justify-between gap-3"
-                        >
-                          <span>{serialContent}</span>
-                          <button
-                            type="button"
-                            onClick={() => copyText(serialContent, `serial-${idx}-${sIdx}`)}
-                            className="p-1.5 rounded-md hover:bg-secondary text-muted-foreground hover:text-foreground transition-colors shrink-0"
-                            aria-label="Sao chép tài khoản"
+                      ) : item.buffFulfillment?.usedMethod === 'manual_queue' ? (
+                        <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 leading-relaxed space-y-1">
+                          <p>⏳ Đã tiếp nhận đơn vào hàng chờ (dự kiến <strong>5–10 phút</strong>). Nếu quá 10 phút chưa cộng Token, hãy nhắn Admin.</p>
+                          <a
+                            href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, mình vừa đặt đơn Buff Muse #${orderCode} (Mã mời: ${item.buffFulfillment?.inviteCode || item.inviteCode || ""}), nhờ shop kiểm tra giúp nhé!`)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 font-semibold text-amber-300 hover:underline"
                           >
-                            {copiedKey === `serial-${idx}-${sIdx}` ? (
-                              <Check className="size-4 text-emerald-400" />
-                            ) : (
-                              <Copy className="size-4" />
-                            )}
-                          </button>
+                            <MessageCircle className="size-3.5" />
+                            <span>Nhắn Zalo Admin kiểm tra ↗</span>
+                          </a>
                         </div>
-                      ))}
+                      ) : (
+                        <div className="p-2.5 rounded-lg bg-[#EAB067]/10 border border-[#EAB067]/25 text-xs text-[#F3F6F8]/85 flex items-center gap-2">
+                          <Loader2 className="size-3.5 text-[#EAB067] animate-spin shrink-0" />
+                          <span>Hệ thống đang đẩy lệnh bơm Token tự động (tự cập nhật mỗi 3s)...</span>
+                        </div>
+                      )}
                     </div>
+                  ) : serialList.length > 0 ? (
+                    <div className="space-y-2">
+                      <label className="text-[11px] font-semibold text-[#9BAAB2] uppercase tracking-wider block">
+                        Thông tin tài khoản bàn giao ({serialList.length} mục)
+                      </label>
+                      <div className="space-y-1.5">
+                        {serialList.map((serialContent, sIdx) => (
+                          <div
+                            key={sIdx}
+                            className="relative rounded-xl border border-[#24353D] bg-[#0B1216] p-3 font-mono text-xs sm:text-sm text-[#F3F6F8] break-all select-all flex items-center justify-between gap-3"
+                          >
+                            <span>{serialContent}</span>
+                            <button
+                              type="button"
+                              onClick={() => copyText(serialContent, `serial-${idx}-${sIdx}`)}
+                              className="p-1.5 rounded-lg hover:bg-[#18252B] text-[#9BAAB2] hover:text-white transition-colors shrink-0 cursor-pointer"
+                              aria-label="Sao chép tài khoản"
+                            >
+                              {copiedKey === `serial-${idx}-${sIdx}` ? (
+                                <Check className="size-4 text-emerald-400" />
+                              ) : (
+                                <Copy className="size-4" />
+                              )}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
 
-                    {item.serviceInstructions && (
-                      <div className="pt-2">
-                        <span className="text-xs font-semibold text-muted-foreground block mb-1">
-                          Hướng dẫn kích hoạt:
-                        </span>
-                        <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-line p-3 rounded-md bg-secondary/30 border border-border/40">
+                      {item.serviceInstructions && (
+                        <p className="text-xs text-[#9BAAB2] leading-relaxed whitespace-pre-line p-3 rounded-xl bg-[#0B1216] border border-[#24353D]">
+                          <strong className="text-[#F3F6F8] block mb-0.5">Hướng dẫn kích hoạt:</strong>
                           {item.serviceInstructions}
                         </p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-md border border-amber-500/30 bg-amber-500/10 text-xs text-amber-300">
-                    Tài khoản đang được chuẩn bị và sẽ cập nhật tại đây trong vài phút.
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-
-        {/* Chi tiết thanh toán & mã giảm giá */}
-        <div className="rounded-xl border border-border/70 bg-card p-4 space-y-2 text-xs">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span>Tạm tính:</span>
-            <span className="tabular-nums font-medium text-foreground">{formatPrice(subtotalCents || totalCents)}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-300">
+                      Tài khoản đang được chuẩn bị và sẽ cập nhật tại đây trong vài phút.
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
-          {discountCents > 0 && (
-            <div className="flex items-center justify-between text-emerald-400 font-medium">
-              <span>Mã giảm giá {couponCode ? `(${couponCode})` : ""}:</span>
-              <span className="tabular-nums">−{formatPrice(discountCents)}</span>
+
+          {/* Unified Receipt Footer */}
+          <div className="border-t border-[#24353D] bg-[#0B1216]/85 px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
+              {discountCents > 0 && (
+                <span className="text-[#9BAAB2]">
+                  Tạm tính: <span className="tabular-nums text-[#F3F6F8]">{formatPrice(subtotalCents || totalCents)}</span>{" "}
+                  · Giảm: <span className="tabular-nums text-emerald-400">−{formatPrice(discountCents)}</span>
+                </span>
+              )}
+              <span className="font-bold text-sm text-[#F3F6F8]">
+                Đã thanh toán:{" "}
+                <span className="text-emerald-400 tabular-nums">{formatPrice(totalCents)}</span>
+              </span>
             </div>
-          )}
-          <div className="pt-2 border-t border-border/50 flex items-center justify-between font-bold text-sm">
-            <span className="text-foreground">Tổng đã thanh toán:</span>
-            <span className="text-emerald-400 tabular-nums">{formatPrice(totalCents)}</span>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href="/lookup"
+                className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-[#24353D] bg-[#111B20] hover:bg-[#18252B] text-xs font-medium text-[#9BAAB2] hover:text-white transition-colors"
+              >
+                Tra cứu đơn
+              </Link>
+              <Link
+                href="/"
+                className="inline-flex items-center justify-center h-8 px-3.5 rounded-lg bg-[#EAB067] hover:bg-[#F4C483] text-xs font-bold text-[#0E161B] transition-colors"
+              >
+                Mua thêm gói
+              </Link>
+            </div>
           </div>
         </div>
 
-        <p className="text-center text-xs text-muted-foreground">
+        <p className="text-center text-[11.5px] text-[#9BAAB2]">
           {email && !email.endsWith("@capygo.local") ? (
             <>
-              Bạn có thể đánh dấu lưu lại đường dẫn này hoặc kiểm tra hộp thư email{" "}
-              <span className="font-medium text-foreground">{email}</span> để xem lại thông tin đơn hàng bất kỳ lúc nào.
+              Bạn có thể lưu lại đường dẫn này hoặc kiểm tra email{" "}
+              <span className="font-medium text-[#F3F6F8]">{email}</span> để xem lại đơn bất kỳ lúc nào.
             </>
           ) : (
-            <>Bạn có thể lưu lại đường dẫn này hoặc sao chép mã đơn để tra cứu tiến độ bất kỳ lúc nào.</>
+            <>Bạn có thể lưu lại đường dẫn này hoặc sao chép mã đơn #{orderCode} để tra cứu lại bất kỳ lúc nào.</>
           )}
         </p>
       </div>
@@ -532,7 +540,7 @@ export function OrderStatus({
           <div className="space-y-1.5">
             <h2 className="text-lg font-bold text-foreground">Đơn hàng đã hết hạn thanh toán</h2>
             <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
-              Đơn hàng <span className="font-mono font-semibold text-foreground">#{orderCode}</span> đã tự động bị hủy do quá thời gian chờ thanh toán 30 phút.
+              Đơn hàng <span className="font-mono font-semibold text-foreground">#{orderCode}</span> đã tự động bị hủy do quá thời gian chờ thanh toán 10 phút.
             </p>
           </div>
           <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 p-3 rounded-xl max-w-md mx-auto leading-relaxed">
@@ -644,181 +652,174 @@ export function OrderStatus({
       : qrUrl
 
   return (
-    <div className="space-y-6">
-      {/* Banner */}
+    <div className="space-y-3 sm:space-y-4">
+      {/* Compact Top Status + 10-Minute Countdown Bar */}
       {isPartiallyPaid ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-1 text-xs">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 space-y-1 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-amber-400 font-bold text-xs sm:text-sm">
               <AlertTriangle className="size-4 shrink-0" />
               <span>Đã nhận thanh toán một phần</span>
             </div>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/20 text-amber-200">
+            <span className="text-[11px] font-mono px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/20 text-amber-200 shrink-0">
               Đơn #{orderCode}
             </span>
           </div>
-          <p className="text-muted-foreground leading-relaxed pt-1">
-            Hệ thống đã nhận <span className="font-bold text-foreground tabular-nums">{formatPrice(totalPaid)}</span>. Số tiền còn thiếu là{" "}
-            <span className="font-bold text-amber-400 tabular-nums">{formatPrice(remainingCents)}</span>. Vui lòng quét mã VietQR cập nhật bên dưới để chuyển tiếp số tiền còn lại.
+          <p className="text-muted-foreground leading-relaxed">
+            Đã nhận <span className="font-bold text-foreground tabular-nums">{formatPrice(totalPaid)}</span> · Còn thiếu{" "}
+            <span className="font-bold text-amber-400 tabular-nums">{formatPrice(remainingCents)}</span>. Quét mã VietQR bên dưới để chuyển tiếp phần còn lại.
           </p>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          <div className="rounded-xl border border-border bg-card p-4 flex items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5">
-              <Loader2 className="size-4 text-accent animate-spin shrink-0" />
-              <div>
-                <span className="font-semibold text-foreground block">Đang chờ nhận chuyển khoản</span>
-                <span className="text-muted-foreground text-[11px]">Hệ thống kiểm tra giao dịch tự động</span>
-              </div>
+        <div className="rounded-xl border border-[#24353D] bg-[#111B20] px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Loader2 className="size-4 text-[#EAB067] animate-spin shrink-0" />
+            <div className="min-w-0">
+              <span className="font-semibold text-[#F3F6F8] block truncate">Đang chờ nhận chuyển khoản</span>
+              <span className="text-[#9BAAB2] text-[11px]">Tự động kiểm tra giao dịch mỗi 3 giây</span>
             </div>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded border border-border bg-secondary text-muted-foreground">
-              Đơn #{orderCode}
-            </span>
           </div>
 
-          {/* Countdown timer: 10 minutes auto-cancel */}
-          <div className={`rounded-xl border p-3 flex items-center justify-between text-xs transition-colors ${
-            secondsLeft <= 120
-              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-              : "border-amber-500/30 bg-amber-500/10 text-amber-300"
-          }`}>
-            <div className="flex items-center gap-2 font-medium">
-              <Clock className={`size-4 ${secondsLeft <= 120 ? "text-rose-400 animate-pulse" : "text-amber-400"}`} />
-              <span>Thời hạn giữ đơn &amp; thanh toán:</span>
-            </div>
-            <div className="flex items-center gap-1.5 font-mono text-xs font-bold">
-              <span className={`px-2 py-0.5 rounded-md border font-mono text-sm tracking-wider font-extrabold ${
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            <span className="text-[11px] font-mono px-2 py-1 rounded-lg border border-[#24353D] bg-[#0B1216] text-[#9BAAB2]">
+              #{orderCode}
+            </span>
+            <div
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-xs font-extrabold ${
                 secondsLeft <= 120
-                  ? "bg-rose-500/20 border-rose-500/40 text-rose-300 animate-pulse"
-                  : "bg-amber-500/20 border-amber-500/30 text-amber-300"
-              }`}>
-                {formatCountdown(secondsLeft)}
-              </span>
+                  ? "bg-rose-500/15 border-rose-500/40 text-rose-300 animate-pulse"
+                  : "bg-[#EAB067]/15 border-[#EAB067]/35 text-[#EAB067]"
+              }`}
+              title="Thời hạn giữ đơn & thanh toán (10 phút)"
+            >
+              <Clock className="size-3.5 shrink-0" />
+              <span>{formatCountdown(secondsLeft)}</span>
             </div>
           </div>
         </div>
       )}
 
       {pollingError && (
-        <div className="p-3 rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs">
+        <div className="p-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs">
           Kết nối kiểm tra gián đoạn. Hệ thống vẫn đang tiếp tục thử lại...
         </div>
       )}
 
-      {/* Payment Details Container */}
-      <div className="rounded-xl border border-border bg-card p-6 space-y-5">
-        <div className="text-center space-y-1">
-          <h2 className="text-base font-bold text-foreground">
-            {isPartiallyPaid ? "Quét mã VietQR chuyển số tiền còn thiếu" : "Quét mã VietQR để thanh toán"}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {isPartiallyPaid
-              ? `Số tiền còn thiếu: ${formatPrice(remainingCents)}. Quét mã để thanh toán tự động.`
-              : "Mở ứng dụng ngân hàng bất kỳ để quét mã và chuyển tiền chính xác."}
-          </p>
-        </div>
+      {/* Sample 1: Split Checkout Dock (2 columns on desktop, compact 1 screen) */}
+      <div className="rounded-2xl border border-[#24353D] bg-[#111B20] p-4 sm:p-5 shadow-[0_18px_42px_-20px_rgba(0,0,0,0.9)]">
+        <div className="grid gap-5 md:grid-cols-12 md:items-center">
+          {/* Left Column: Crisp Compact QR */}
+          <div className="md:col-span-5 flex flex-col items-center text-center space-y-2.5 md:border-r md:border-[#24353D] md:pr-5">
+            <div className="space-y-0.5">
+              <h2 className="text-sm sm:text-base font-bold text-[#F3F6F8]">
+                {isPartiallyPaid ? "Quét VietQR phần còn thiếu" : "Quét mã VietQR"}
+              </h2>
+              <p className="text-[11.5px] text-[#9BAAB2]">
+                Mở app ngân hàng bất kỳ để quét
+              </p>
+            </div>
 
-        {/* Clean, high-contrast QR wrapper - Phóng to tối đa để siêu nhạy khi quét */}
-        <div className="flex justify-center">
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-border shadow-sm flex items-center justify-center">
-            {qrLoaded ? (
-              <Image
-                src={currentQrUrl}
-                alt={`Mã VietQR thanh toán cho đơn hàng ${orderCode}`}
-                width={320}
-                height={320}
-                unoptimized
-                className="w-64 h-64 sm:w-72 sm:h-72 object-contain"
-                onError={() => setQrLoaded(false)}
-              />
-            ) : (
-              <div className="w-64 h-64 sm:w-72 sm:h-72 flex flex-col items-center justify-center text-slate-800 text-xs p-3 text-center space-y-2">
-                <AlertCircle className="size-6 text-amber-600" />
-                <span>Không tải được ảnh QR. Vui lòng chuyển khoản theo thông tin bên dưới.</span>
-              </div>
-            )}
+            <div className="p-3 rounded-2xl bg-white border border-[#24353D] shadow-sm flex items-center justify-center">
+              {qrLoaded ? (
+                <Image
+                  src={currentQrUrl}
+                  alt={`Mã VietQR thanh toán cho đơn hàng ${orderCode}`}
+                  width={260}
+                  height={260}
+                  unoptimized
+                  className="w-44 h-44 sm:w-48 sm:h-48 object-contain"
+                  onError={() => setQrLoaded(false)}
+                />
+              ) : (
+                <div className="w-44 h-44 sm:w-48 sm:h-48 flex flex-col items-center justify-center text-slate-800 text-xs p-3 text-center space-y-2">
+                  <AlertCircle className="size-6 text-amber-600" />
+                  <span>Không tải được ảnh QR. Vui lòng chuyển khoản theo thông tin bên cạnh.</span>
+                </div>
+              )}
+            </div>
+
+            <span className="text-[11px] font-medium text-[#EAB067] tabular-nums">
+              Số tiền: {formatPrice(isPartiallyPaid ? remainingCents : totalCents)}
+            </span>
           </div>
-        </div>
 
-        {/* Transfer Metadata with Copy Actions */}
-        <div className="rounded-lg border border-border bg-secondary/40 p-4 space-y-2.5 text-xs">
-          {[
-            {
-              label: "Ngân hàng nhận",
-              value: isTimoBankCode(bankName) ? "Timo by Bản Việt (BVBank)" : bankName,
-              copyVal: isTimoBankCode(bankName) ? "Timo" : bankName,
-              key: "bank",
-            },
-            { label: "Số tài khoản", value: accountNumber, copyVal: accountNumber, key: "acc" },
-            { label: "Tên chủ tài khoản", value: accountName, copyVal: accountName, key: "name" },
-            ...(isPartiallyPaid
-              ? [
-                  { label: "Tổng đơn hàng", value: formatPrice(totalCents), copyVal: totalCents.toString(), key: "origTotal" },
-                  { label: "Đã thanh toán", value: formatPrice(totalPaid), copyVal: totalPaid.toString(), key: "paidAmount" },
-                  { label: "Số tiền cần chuyển thêm", value: formatPrice(remainingCents), copyVal: remainingCents.toString(), key: "remainingAmount", isCode: true },
-                ]
-              : [
-                  ...(discountCents > 0
-                    ? [
-                        { label: "Tạm tính", value: formatPrice(subtotalCents || totalCents), copyVal: (subtotalCents || totalCents).toString(), key: "subtotal" },
-                        { label: `Mã giảm giá ${couponCode ? `(${couponCode})` : ""}`, value: `-${formatPrice(discountCents)}`, copyVal: discountCents.toString(), key: "discount" },
-                      ]
-                    : []),
-                  { label: "Số tiền chuyển", value: formatPrice(totalCents), copyVal: totalCents.toString(), key: "amount" },
-                ]),
-            { label: "Nội dung chuyển khoản", value: orderCode, copyVal: orderCode, key: "code", isCode: true },
-          ].map(({ label, value, copyVal, key, isCode }) => (
-            <div key={key} className="flex items-center justify-between py-1 border-b border-border/40 last:border-0">
-              <span className="text-muted-foreground">{label}:</span>
-              <div className="flex items-center gap-2">
-                <span className={`font-semibold ${isCode ? "text-accent font-bold font-mono" : key === "acc" ? "text-foreground font-mono" : "text-foreground tabular-nums"}`}>
-                  {value}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyText(copyVal, key)}
-                  className="inline-flex size-8 items-center justify-center rounded-lg border border-border/70 bg-card hover:bg-secondary text-muted-foreground hover:text-foreground transition-btn shrink-0"
-                  aria-label={`Sao chép ${label}`}
+          {/* Right Column: Transfer Metadata + Warning + Verify CTA */}
+          <div className="md:col-span-7 space-y-3">
+            <div className="rounded-xl border border-[#24353D] bg-[#0B1216] px-3.5 py-2 divide-y divide-[#24353D]/60 text-xs">
+              {[
+                {
+                  label: "Ngân hàng",
+                  value: isTimoBankCode(bankName) ? "Timo by Bản Việt (BVBank)" : bankName,
+                  copyVal: isTimoBankCode(bankName) ? "Timo" : bankName,
+                  key: "bank",
+                },
+                { label: "Số tài khoản", value: accountNumber, copyVal: accountNumber, key: "acc" },
+                { label: "Chủ tài khoản", value: accountName, copyVal: accountName, key: "name" },
+                ...(isPartiallyPaid
+                  ? [
+                      { label: "Đã thanh toán", value: formatPrice(totalPaid), copyVal: totalPaid.toString(), key: "paidAmount" },
+                      { label: "Cần chuyển thêm", value: formatPrice(remainingCents), copyVal: remainingCents.toString(), key: "remainingAmount", isCode: true },
+                    ]
+                  : [
+                      ...(discountCents > 0
+                        ? [
+                            { label: `Giảm giá ${couponCode ? `(${couponCode})` : ""}`, value: `-${formatPrice(discountCents)}`, copyVal: discountCents.toString(), key: "discount" },
+                          ]
+                        : []),
+                      { label: "Số tiền chuyển", value: formatPrice(totalCents), copyVal: totalCents.toString(), key: "amount" },
+                    ]),
+                { label: "Nội dung CK", value: orderCode, copyVal: orderCode, key: "code", isCode: true },
+              ].map(({ label, value, copyVal, key, isCode }) => (
+                <div key={key} className="flex items-center justify-between py-2 gap-2">
+                  <span className="text-[#9BAAB2] shrink-0">{label}:</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`font-semibold truncate ${isCode ? "text-[#EAB067] font-bold font-mono" : key === "acc" ? "text-[#F3F6F8] font-mono" : "text-[#F3F6F8] tabular-nums"}`}>
+                      {value}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyText(copyVal, key)}
+                      className="inline-flex size-7 items-center justify-center rounded-lg border border-[#24353D] bg-[#111B20] hover:bg-[#18252B] text-[#9BAAB2] hover:text-white transition-btn shrink-0 cursor-pointer"
+                      aria-label={`Sao chép ${label}`}
+                    >
+                      {copiedKey === key ? (
+                        <Check className="size-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="size-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="px-3 py-2 rounded-xl border border-[#EAB067]/25 bg-[#EAB067]/[0.07] text-[11.5px] text-[#9BAAB2] leading-relaxed">
+              <strong className="text-[#F3F6F8] font-semibold">Lưu ý:</strong> Điền đúng nội dung{" "}
+              <span className="font-mono font-bold text-[#EAB067]">{orderCode}</span> để hệ thống duyệt tự động.
+            </div>
+
+            <div className="space-y-2 pt-0.5">
+              <Button
+                type="button"
+                disabled={verifying}
+                onClick={handleManualCheck}
+                className="w-full h-11 rounded-xl bg-[#EAB067] text-[#0E161B] hover:bg-[#F4C483] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-btn cursor-pointer shadow-[0_8px_22px_-8px_rgba(234,176,103,0.55)]"
+              >
+                <RefreshCw className={`size-4 ${verifying ? "animate-spin" : ""}`} />
+                <span>{verifying ? "Đang kiểm tra giao dịch..." : "Tôi đã chuyển tiền (Kiểm tra ngay)"}</span>
+              </Button>
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#9BAAB2]">
+                <span>Giữ đơn tự động trong 10 phút.</span>
+                <a
+                  href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, mình cần hỗ trợ đơn hàng #${orderCode}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#EAB067] hover:underline font-medium shrink-0"
                 >
-                  {copiedKey === key ? (
-                    <Check className="size-3.5 text-emerald-400" />
-                  ) : (
-                    <Copy className="size-3.5" />
-                  )}
-                </button>
+                  Cần hỗ trợ? Zalo ↗
+                </a>
               </div>
             </div>
-          ))}
-        </div>
-
-        {/* Warning about Transfer Content */}
-        <div className="p-3 rounded-md border border-border bg-secondary/30 text-xs text-muted-foreground leading-relaxed">
-          <strong className="text-foreground font-semibold">Lưu ý quan trọng:</strong> Vui lòng điền đúng mã nội dung{" "}
-          <span className="font-mono font-bold text-accent">{orderCode}</span> để hệ thống nhận diện giao dịch tự động.
-        </div>
-
-        {/* Manual Verification Button */}
-        <div className="pt-2 space-y-2.5">
-          <Button
-            type="button"
-            disabled={verifying}
-            onClick={handleManualCheck}
-            className="w-full h-12 rounded-xl bg-primary text-primary-foreground hover:bg-caramel-light font-semibold text-sm flex items-center justify-center gap-2 transition-btn cursor-pointer"
-          >
-            <RefreshCw className={`size-4 ${verifying ? "animate-spin" : ""}`} />
-            <span>{verifying ? "Đang kiểm tra giao dịch..." : "Tôi đã chuyển tiền (Kiểm tra ngay)"}</span>
-          </Button>
-          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-0.5">
-            <span>Hệ thống tự kiểm tra mỗi 3 giây.</span>
-            <a
-              href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, mình cần hỗ trợ đơn hàng #${orderCode}`)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary hover:underline font-medium shrink-0"
-            >
-              Cần hỗ trợ? Zalo ↗
-            </a>
           </div>
         </div>
       </div>

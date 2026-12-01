@@ -1015,7 +1015,7 @@ export function StorefrontCatalog({
         aria-hidden="true"
         className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 sm:w-12 bg-gradient-to-l from-[#0E161B] to-transparent"
       />
-      <div className="marquee-track items-center gap-2 pr-2">
+      <div className="marquee-track flex flex-row flex-nowrap w-max items-center gap-2 pr-2">
         {[0, 1].map((dup) => (
           <div key={dup} className="flex items-center gap-2 shrink-0" aria-hidden={dup === 1}>
             {[
