@@ -158,7 +158,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const otpMatch = (order.note || "").match(/\[MUSE_OTP:(\d{6})\|([^\]]+)\]/)
     const submittedOtp = hasOrderAccess && otpMatch ? otpMatch[1] : null
     const accgiareTagMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)/)
-    const remoteOrderId = accgiareTagMatch?.[1]?.trim() || ""
+    const regTagMatch = (order.note || "").match(/\[ACCGIARE_REG:([^\]]+)\]/)
+    const remoteOrderId = regTagMatch?.[1]?.trim() || accgiareTagMatch?.[1]?.trim() || ""
     const isMuseVipOrder =
       Boolean(order.note?.includes("[MUSE_VIP]")) ||
       currentItems.some((it) => /chính chủ/i.test(`${it.product.name} ${it.variant.name}`))

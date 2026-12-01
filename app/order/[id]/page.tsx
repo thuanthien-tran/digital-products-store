@@ -146,7 +146,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
   const submittedOtp = canViewCredentials && otpMatch ? otpMatch[1] : null
   const isMuseVipService = Boolean(order.note?.includes("[MUSE_VIP]"))
   const accgiareTagMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)/)
-  const remoteOrderId = accgiareTagMatch?.[1]?.trim() || ""
+  const regTagMatch = (order.note || "").match(/\[ACCGIARE_REG:([^\]]+)\]/)
+  const remoteOrderId = regTagMatch?.[1]?.trim() || accgiareTagMatch?.[1]?.trim() || ""
   const hasPendingMuseDelivery =
     isMuseVipService && items.some((it) => !it.serials || it.serials.length === 0)
 

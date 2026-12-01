@@ -61,6 +61,7 @@ export interface AccgiareOrderResult {
   success: boolean
   orderId?: string
   orderNumber?: number | string
+  regToken?: string
   totalCostVnd?: number
   remainingWalletBalanceVnd?: number
   status?: string
@@ -71,6 +72,32 @@ export interface AccgiareOrderResult {
   statusCode?: number
   isInsufficientBalance?: boolean
   isOutOfStock?: boolean
+}
+
+function extractRegTokenFromAccgiareData(
+  data: Record<string, unknown>,
+  deliverables: string[]
+): string | undefined {
+  const directKeys = ['publicToken', 'orderToken', 'regToken', 'token', 'publicId']
+  for (const k of directKeys) {
+    const val = data[k]
+    if (typeof val === 'string' && val.trim().length >= 8) {
+      return val.trim()
+    }
+  }
+  const urlKeys = ['orderUrl', 'trackingUrl', 'regUrl', 'url', 'link']
+  for (const k of urlKeys) {
+    const val = data[k]
+    if (typeof val === 'string') {
+      const m = val.match(/\/order\/([a-zA-Z0-9_-]{8,})/)
+      if (m?.[1]) return m[1]
+    }
+  }
+  for (const line of deliverables) {
+    const m = line.match(/\/order\/([a-zA-Z0-9_-]{8,})/)
+    if (m?.[1]) return m[1]
+  }
+  return undefined
 }
 
 function extractCompletedB(data: Record<string, unknown>): number | undefined {
@@ -338,17 +365,19 @@ export async function createAccgiareOrder(
     }
 
     const data = (json?.data || json || {}) as Record<string, unknown>
+    const deliverables = normalizeDeliverables(data.deliverables)
     return {
       success: true,
       statusCode: res.status,
       orderId: data.orderId ? String(data.orderId) : undefined,
       orderNumber: data.orderNumber as number | string | undefined,
+      regToken: extractRegTokenFromAccgiareData(data, deliverables),
       totalCostVnd: typeof data.totalCostVnd === 'number' ? data.totalCostVnd : undefined,
       remainingWalletBalanceVnd:
         typeof data.remainingWalletBalanceVnd === 'number' ? data.remainingWalletBalanceVnd : undefined,
       status: data.status ? String(data.status) : undefined,
       completedB: extractCompletedB(data),
-      deliverables: normalizeDeliverables(data.deliverables),
+      deliverables,
       raw: data,
     }
   } catch (err: unknown) {
@@ -392,15 +421,17 @@ export async function getAccgiareOrderStatus(
     }
 
     const data = (json?.data || json || {}) as Record<string, unknown>
+    const deliverables = normalizeDeliverables(data.deliverables)
     return {
       success: true,
       statusCode: res.status,
       orderId: data.orderId ? String(data.orderId) : orderId,
       orderNumber: data.orderNumber as number | string | undefined,
+      regToken: extractRegTokenFromAccgiareData(data, deliverables),
       totalCostVnd: typeof data.totalCostVnd === 'number' ? data.totalCostVnd : undefined,
       status: data.status ? String(data.status) : undefined,
       completedB: extractCompletedB(data),
-      deliverables: normalizeDeliverables(data.deliverables),
+      deliverables,
       raw: data,
     }
   } catch (err: unknown) {
@@ -503,7 +534,7 @@ export async function postAccgiareRegOtpAction(
   config: AccgiareConfig,
   orderId: string,
   payload: { action: 'submit'; otp_code: string } | { action: 'resend' }
-): Promise<{ success: boolean; message?: string; error?: string }> {
+): Promise<{ success: boolean; statusCode?: number; notFound?: boolean; message?: string; error?: string }> {
   const origin = getAccgiareWebOrigin(config.baseUrl)
   const timeoutMs = config.timeoutMs || 12000
   const controller = new AbortController()
@@ -525,14 +556,19 @@ export async function postAccgiareRegOtpAction(
 
     const json = await res.json().catch(() => null)
     if (!res.ok || json?.success === false) {
+      const errMsg = String(json?.error || json?.message || `AccGiaRe reg-otp HTTP ${res.status}`)
+      const isNotFound = res.status === 404 || /không tìm thấy đơn/i.test(errMsg)
       return {
         success: false,
-        error: String(json?.error || json?.message || `AccGiaRe reg-otp HTTP ${res.status}`),
+        statusCode: res.status,
+        notFound: isNotFound,
+        error: errMsg,
       }
     }
 
     return {
       success: true,
+      statusCode: res.status,
       message: typeof json?.message === 'string' ? json.message : undefined,
     }
   } catch (err: unknown) {

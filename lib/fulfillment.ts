@@ -1128,12 +1128,16 @@ export async function fulfillOrder(
             if (apiRes.success) {
               const remoteOrderId = apiRes.orderId || existingRemoteOrderId || 'N/A'
               const remoteNum = apiRes.orderNumber ?? remoteOrderId
+              const existingRegTagMatch = (order.note || '').match(/\[ACCGIARE_REG:([^\]]+)\]/)
+              const effectiveRegToken = apiRes.regToken || existingRegTagMatch?.[1]?.trim() || ''
+
               if (!existingRemoteOrderId) {
+                const regTag = effectiveRegToken ? ` [ACCGIARE_REG:${effectiveRegToken}]` : ''
                 await updateOrderNote(
                   db,
                   orderId,
                   order.note,
-                  `[ACCGIARE_ORDER:${item.id}:${remoteOrderId}|#${remoteNum}]`
+                  `[ACCGIARE_ORDER:${item.id}:${remoteOrderId}|#${remoteNum}]${regTag}`
                 )
               }
 
@@ -1155,7 +1159,7 @@ export async function fulfillOrder(
                   item.product.deliveryType === 'service' || Boolean(order.note?.includes('[MUSE_VIP]'))
 
                 if (isMuseVipService) {
-                  const regRes = await getAccgiareRegStatus(accgiareConfig, remoteOrderId)
+                  const regRes = await getAccgiareRegStatus(accgiareConfig, effectiveRegToken || remoteOrderId)
                   if (regRes.success && isAccgiareRegJobCompleted(regRes.job)) {
                     const inviteSuffix = regRes.job?.invite_code ? ` · Mã mời: ${regRes.job.invite_code}` : ''
                     await db.serial.create({

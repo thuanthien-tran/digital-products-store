@@ -56,12 +56,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const body = await req.json().catch(() => null)
     const action = body?.action === "resend" ? "resend" : "submit"
     const accgiareMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)\|#([^\]]+)\]/)
+    const regMatch = (order.note || "").match(/\[ACCGIARE_REG:([^\]]+)\]/)
     const remoteOrderId = accgiareMatch?.[1]?.trim() || ""
+    const regLookupId = regMatch?.[1]?.trim() || remoteOrderId
     const remoteNum = accgiareMatch?.[2]?.trim() || ""
     const remoteRef = remoteOrderId ? `#${remoteNum} (${remoteOrderId})` : "Chưa có mã nguồn"
 
     if (action === "resend") {
-      if (!remoteOrderId) {
+      if (!regLookupId) {
         return NextResponse.json(
           { error: "Đơn hàng đang được khởi tạo, vui lòng đợi vài giây rồi thử gửi lại OTP." },
           { status: 400 }
@@ -75,7 +77,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         )
       }
 
-      const resendRes = await postAccgiareRegOtpAction(accgiareConfig, remoteOrderId, { action: "resend" })
+      const resendRes = await postAccgiareRegOtpAction(accgiareConfig, regLookupId, { action: "resend" })
       if (!resendRes.success) {
         return NextResponse.json(
           { error: resendRes.error || "Không thể yêu cầu gửi lại mã OTP lúc này." },
@@ -98,24 +100,27 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       )
     }
 
-    // Forward OTP directly to AccGiaRe /api/orders/:remoteOrderId/reg-otp when available
+    // Forward OTP directly to AccGiaRe /api/orders/:regLookupId/reg-otp when available;
+    // if AccGiaRe returns 404 (notFound because Affiliate orderId differs from public reg token),
+    // gracefully fall back to saving OTP + instant Telegram/Admin alert so the customer is never blocked.
     let forwardedToProvider = false
     let providerMessage: string | undefined
-    if (remoteOrderId) {
+    if (regLookupId) {
       const { config: accgiareConfig } = await getAccgiareActiveConnection()
       if (accgiareConfig) {
-        const submitRes = await postAccgiareRegOtpAction(accgiareConfig, remoteOrderId, {
+        const submitRes = await postAccgiareRegOtpAction(accgiareConfig, regLookupId, {
           action: "submit",
           otp_code: otp,
         })
-        if (!submitRes.success) {
+        if (submitRes.success) {
+          forwardedToProvider = true
+          providerMessage = submitRes.message
+        } else if (!submitRes.notFound) {
           return NextResponse.json(
             { error: submitRes.error || "Mã OTP không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại." },
             { status: 400 }
           )
         }
-        forwardedToProvider = true
-        providerMessage = submitRes.message
       }
     }
 
