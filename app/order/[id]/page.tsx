@@ -142,6 +142,10 @@ export default async function OrderPage({ params, searchParams }: Props) {
     }
   })
 
+  const otpMatch = (order.note || "").match(/\[MUSE_OTP:(\d{6})\|([^\]]+)\]/)
+  const submittedOtp = canViewCredentials && otpMatch ? otpMatch[1] : null
+  const isMuseVipService = Boolean(order.note?.includes("[MUSE_VIP]"))
+
   return (
     <div className="flex min-h-screen flex-col">
       <Header initialSettings={settings} />
@@ -163,6 +167,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
           accountNumber={accountNumber}
           accountName={accountName}
           items={items}
+          isMuseVipService={isMuseVipService}
+          initialSubmittedOtp={submittedOtp}
         />
       </main>
       <Footer initialSettings={settings} />

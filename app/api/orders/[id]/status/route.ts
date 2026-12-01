@@ -155,6 +155,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     const expiresAt = new Date(new Date(order.createdAt).getTime() + ORDER_EXPIRY_MS).toISOString()
 
+    const otpMatch = (order.note || "").match(/\[MUSE_OTP:(\d{6})\|([^\]]+)\]/)
+    const submittedOtp = hasOrderAccess && otpMatch ? otpMatch[1] : null
+
     const response = NextResponse.json({
       id: order.id,
       code: order.code,
@@ -165,6 +168,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       totalCents: order.totalCents,
       totalPaid,
       remainingCents,
+      submittedOtp,
       items: currentItems.map((item) => {
         const serialContents = item.serials.map((s) => s.content)
         // INVARIANT: Reveal serials only if order is paid AND requester is verified owner or admin

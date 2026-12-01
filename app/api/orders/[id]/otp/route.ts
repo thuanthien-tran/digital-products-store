@@ -1,0 +1,131 @@
+import { NextResponse } from "next/server"
+import { prisma } from "@/lib/db"
+import { verifyOrderAccess } from "@/lib/order-auth"
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
+import { getTelegramConfig } from "@/lib/telegram-config"
+
+export const dynamic = "force-dynamic"
+
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  try {
+    const ip = getClientIp(req)
+    const rate = checkRateLimit(`order_otp:${ip}:${id}`, 10, 60 * 1000)
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Bạn gửi OTP quá nhanh. Vui lòng đợi 1 phút rồi thử lại." },
+        { status: 429 }
+      )
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id },
+      include: {
+        items: {
+          select: {
+            productName: true,
+            variantName: true,
+          },
+        },
+      },
+    })
+
+    if (!order) {
+      return NextResponse.json({ error: "Không tìm thấy đơn hàng." }, { status: 404 })
+    }
+
+    const authResult = await verifyOrderAccess(req, {
+      orderId: order.id,
+      accessToken: order.accessToken,
+    })
+    if (!authResult.authorized) {
+      return NextResponse.json(
+        { error: "Không có quyền gửi OTP cho đơn hàng này. Vui lòng mở đúng link đơn hàng." },
+        { status: 401 }
+      )
+    }
+
+    if (order.status === "cancelled" || order.status === "refunded") {
+      return NextResponse.json(
+        { error: "Đơn hàng đã hủy hoặc hoàn tiền, không thể gửi OTP." },
+        { status: 400 }
+      )
+    }
+
+    const body = await req.json().catch(() => null)
+    const otp = typeof body?.otp === "string" ? body.otp.replace(/\D/g, "").trim() : ""
+    if (!/^\d{6}$/.test(otp)) {
+      return NextResponse.json(
+        { error: "Vui lòng nhập đúng mã OTP gồm 6 chữ số từ Gmail." },
+        { status: 400 }
+      )
+    }
+
+    const submittedAt = new Date().toISOString()
+    const cleanPrevNote = (order.note || "")
+      .replace(/\s*\|\s*\[MUSE_OTP:[^\]]+\]/g, "")
+      .replace(/\[MUSE_OTP:[^\]]+\]\s*/g, "")
+      .trim()
+    const otpTag = `[MUSE_OTP:${otp}|${submittedAt}]`
+    const nextNote = cleanPrevNote ? `${cleanPrevNote} | ${otpTag}` : otpTag
+
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { note: nextNote },
+    })
+
+    const accgiareMatch = (order.note || "").match(/\[ACCGIARE_ORDER:[^:]+:([^|\]]+)\|#([^\]]+)\]/)
+    const remoteRef = accgiareMatch ? `#${accgiareMatch[2]} (${accgiareMatch[1]})` : "Chưa có mã nguồn"
+    const itemSummary = order.items.map((it) => it.variantName || it.productName).join(", ")
+
+    // Create Admin Notification
+    try {
+      await prisma.adminNotification.create({
+        data: {
+          type: "stock_status",
+          title: `OTP Muse VIP #${order.code}: ${otp}`,
+          message: `Khách ${order.email} đã nhập OTP ${otp} cho ${itemSummary}. Đơn nguồn: ${remoteRef}.`,
+          link: "/admin/orders",
+        },
+      })
+    } catch {
+      // Non-fatal
+    }
+
+    // Send instant Telegram alert so Admin can enter OTP on AccGiaRe immediately
+    try {
+      const { botToken, chatId } = await getTelegramConfig()
+      if (botToken && chatId) {
+        const msg =
+          `🔐 *KHÁCH ĐÃ NHẬP OTP MUSE VIP*\n\n` +
+          `📦 Mã đơn: \`${order.code}\`\n` +
+          `📧 Gmail: ${order.email}\n` +
+          `🔑 Mã OTP: \`${otp}\`\n` +
+          `🏷️ Gói: ${itemSummary}\n` +
+          `🔗 Đơn AccGiaRe: ${remoteRef}`
+
+        await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: msg,
+            parse_mode: "Markdown",
+          }),
+          cache: "no-store",
+        })
+      }
+    } catch {
+      // Non-fatal
+    }
+
+    return NextResponse.json({
+      ok: true,
+      otp,
+      submittedAt,
+    })
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Lỗi gửi mã OTP"
+    return NextResponse.json({ error: msg }, { status: 500 })
+  }
+}

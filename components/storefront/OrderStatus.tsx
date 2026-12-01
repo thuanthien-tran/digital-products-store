@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { CheckCircle2, Copy, Check, AlertCircle, AlertTriangle, Loader2, Clock, ArrowLeft, RefreshCw, Zap, MessageCircle } from "lucide-react"
+import { CheckCircle2, Copy, Check, AlertCircle, AlertTriangle, Loader2, Clock, ArrowLeft, RefreshCw, Zap, MessageCircle, KeyRound } from "lucide-react"
 import { formatPrice } from "@/lib/utils"
 import { generateVietQRUrl, isTimoBankCode } from "@/lib/vietqr"
 import { useToast } from "@/hooks/use-toast"
@@ -49,6 +49,8 @@ interface OrderStatusProps {
     serial?: string | null
     serviceInstructions: string | null
   }>
+  isMuseVipService?: boolean
+  initialSubmittedOtp?: string | null
 }
 
 export function OrderStatus({
@@ -68,6 +70,8 @@ export function OrderStatus({
   accountNumber,
   accountName,
   items,
+  isMuseVipService = false,
+  initialSubmittedOtp = null,
 }: OrderStatusProps) {
   const { toast } = useToast()
   const [status, setStatus] = useState(initialStatus)
@@ -80,6 +84,15 @@ export function OrderStatus({
   const [pollingError, setPollingError] = useState(false)
   const [qrLoaded, setQrLoaded] = useState(true)
   const [verifying, setVerifying] = useState(false)
+  const [submittedOtp, setSubmittedOtp] = useState<string | null>(initialSubmittedOtp)
+  const [otpInput, setOtpInput] = useState("")
+  const [submittingOtp, setSubmittingOtp] = useState(false)
+  const [otpError, setOtpError] = useState<string | null>(null)
+  const [isEditingOtp, setIsEditingOtp] = useState(false)
+
+  const isMuseVipOrder =
+    isMuseVipService ||
+    currentItems.some((it) => /chính chủ/i.test(`${it.productName} ${it.variantName}`))
 
   // 10-minute (600s) countdown timer
   const ORDER_TIMEOUT_SECONDS = 10 * 60
@@ -171,6 +184,10 @@ export function OrderStatus({
           setCurrentItems(data.items)
         }
 
+        if (typeof data.submittedOtp === "string") {
+          setSubmittedOtp(data.submittedOtp)
+        }
+
         const stillBuffing = Array.isArray(data.items)
           ? data.items.some(
               (it: { buffFulfillment?: { status?: string; usedMethod?: string | null } | null }) =>
@@ -181,10 +198,15 @@ export function OrderStatus({
             )
           : false
 
+        const stillAwaitingMuseDelivery =
+          isMuseVipOrder &&
+          Array.isArray(data.items) &&
+          data.items.some((it: { serials?: string[] }) => !it.serials || it.serials.length === 0)
+
         if (
           data.status === "cancelled" ||
           data.status === "refunded" ||
-          (data.status === "paid" && !stillBuffing)
+          (data.status === "paid" && !stillBuffing && !stillAwaitingMuseDelivery)
         ) {
           clearInterval(interval)
         }
@@ -235,6 +257,145 @@ export function OrderStatus({
       setVerifying(false)
     }
   }
+
+  const handleOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (submittingOtp) return
+    setOtpError(null)
+
+    const cleanOtp = otpInput.replace(/\D/g, "").trim()
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setOtpError("Vui lòng nhập đúng 6 chữ số OTP nhận được trong Gmail.")
+      return
+    }
+
+    setSubmittingOtp(true)
+    try {
+      const tokenParam =
+        typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("token") : null
+      const url = tokenParam
+        ? `/api/orders/${orderId}/otp?token=${encodeURIComponent(tokenParam)}`
+        : `/api/orders/${orderId}/otp`
+
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otp: cleanOtp }),
+      })
+      const data = await res.json().catch(() => ({}))
+
+      if (!res.ok || !data?.ok) {
+        setOtpError(data?.error || "Không thể gửi mã OTP. Vui lòng thử lại.")
+        return
+      }
+
+      setSubmittedOtp(cleanOtp)
+      setOtpInput("")
+      setIsEditingOtp(false)
+      toast({
+        title: "Đã gửi mã OTP thành công!",
+        description: `Mã OTP ${cleanOtp} đã được chuyển tới hệ thống để hoàn tất tạo tài khoản.`,
+        variant: "default",
+      })
+    } catch {
+      setOtpError("Lỗi kết nối máy chủ. Vui lòng thử lại.")
+    } finally {
+      setSubmittingOtp(false)
+    }
+  }
+
+  const renderMuseOtpBox = () => (
+    <div className="rounded-xl border border-[#EAB067]/40 bg-[#0B1216] p-4 space-y-3 text-xs">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <div className="size-8 rounded-lg bg-[#EAB067]/15 border border-[#EAB067]/35 flex items-center justify-center shrink-0 mt-0.5">
+            <KeyRound className="size-4 text-[#EAB067]" />
+          </div>
+          <div className="space-y-0.5">
+            <h4 className="font-bold text-sm text-[#F3F6F8]">
+              Xác thực mã OTP 6 số (Gmail chính chủ)
+            </h4>
+            <p className="text-[#9BAAB2] leading-relaxed">
+              Mở hộp thư <strong className="text-[#F3F6F8]">{email}</strong> để lấy mã OTP 6 số từ Meta / Muse AI và nhập vào bên dưới.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {submittedOtp && !isEditingOtp ? (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="space-y-0.5">
+            <p className="text-emerald-300 font-semibold flex items-center gap-1.5">
+              <CheckCircle2 className="size-4 shrink-0" />
+              <span>Đã gửi mã OTP: <span className="font-mono font-bold tracking-wider">{submittedOtp}</span></span>
+            </p>
+            <p className="text-[11px] text-[#9BAAB2]">
+              Hệ thống đang hoàn tất kích hoạt tài khoản. Trang sẽ tự động cập nhật ngay khi xong!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsEditingOtp(true)
+              setOtpError(null)
+            }}
+            className="self-start sm:self-center px-3 py-1.5 rounded-lg border border-[#24353D] bg-[#111B20] hover:bg-[#18252B] text-[11px] font-semibold text-[#EAB067] transition-colors cursor-pointer shrink-0"
+          >
+            Nhập lại OTP mới
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={handleOtpSubmit} className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={otpInput}
+              onChange={(e) => {
+                setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))
+                if (otpError) setOtpError(null)
+              }}
+              placeholder="Nhập 6 số OTP (VD: 482910)"
+              className="flex-1 min-w-0 h-10 px-3.5 rounded-xl border border-[#24353D] bg-[#111B20] font-mono text-sm font-bold tracking-[0.25em] text-[#F3F6F8] placeholder:text-[#9BAAB2]/50 placeholder:tracking-normal placeholder:font-sans placeholder:font-normal focus:outline-none focus:border-[#EAB067]/75 transition-colors"
+            />
+            <Button
+              type="submit"
+              disabled={submittingOtp || otpInput.length !== 6}
+              className="h-10 px-4 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-[#0E161B] font-bold text-xs sm:text-sm shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {submittingOtp ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  <span>Đang gửi...</span>
+                </>
+              ) : (
+                <span>Gửi mã OTP</span>
+              )}
+            </Button>
+          </div>
+
+          {otpError && (
+            <p className="text-rose-300 text-[11.5px] font-medium">{otpError}</p>
+          )}
+
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#9BAAB2]">
+            <span>Chưa thấy OTP? Kiểm tra mục Thư rác / Spam.</span>
+            <a
+              href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào Admin, mình cần hỗ trợ OTP đơn Muse VIP #${orderCode} (${email})`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[#EAB067] hover:underline font-medium shrink-0"
+            >
+              <MessageCircle className="size-3" />
+              <span>Hỗ trợ Zalo ↗</span>
+            </a>
+          </div>
+        </form>
+      )}
+    </div>
+  )
 
   // CASE 1: ĐÃ THANH TOÁN THÀNH CÔNG (Unified Digital Receipt Card)
   if (status === "paid") {
@@ -473,6 +634,8 @@ export function OrderStatus({
                         </p>
                       )}
                     </div>
+                  ) : isMuseVipOrder ? (
+                    renderMuseOtpBox()
                   ) : (
                     <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-300">
                       Tài khoản đang được chuẩn bị và sẽ cập nhật tại đây trong vài phút.
@@ -615,24 +778,7 @@ export function OrderStatus({
           Hệ thống đang tự động kiểm tra kho. Trang sẽ cập nhật ngay khi tài khoản sẵn sàng.
         </p>
 
-        {currentItems.some((it) => /chính chủ|muse/i.test(`${it.productName} ${it.variantName}`)) && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2.5 text-xs text-amber-200 leading-relaxed">
-            <p>
-              🔐 Nếu bạn đặt gói <strong>Tạo Tài Khoản Muse Chính Chủ</strong>, hệ thống cần xác nhận <strong>mã OTP 6 số gửi về Gmail</strong> hoặc hoàn tất kích hoạt thủ công. Vui lòng giữ nguyên trang này hoặc nhắn Zalo Admin để được hỗ trợ nhập OTP ngay lập tức!
-            </p>
-            <div>
-              <a
-                href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào Admin, mình cần hỗ trợ đơn Muse VIP #${orderCode} (${email})`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 px-3 py-1.5 font-semibold text-amber-100 transition-colors"
-              >
-                <MessageCircle className="size-3.5" />
-                <span>Nhắn Zalo Admin hỗ trợ OTP</span>
-              </a>
-            </div>
-          </div>
-        )}
+        {isMuseVipOrder && renderMuseOtpBox()}
       </div>
     )
   }
