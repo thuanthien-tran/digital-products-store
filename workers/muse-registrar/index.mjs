@@ -425,7 +425,7 @@ async function fillNameOnPage(page) {
   return filledAny
 }
 
-async function extractInviteCodeFromMuse(page, jobId = "") {
+async function extractInviteCodeFromMuse(page, jobId = "", otpCode = "") {
   const INVALID_WORDS = new Set([
     "INVITE", "INVITES", "FRIENDS", "FRIEND", "MUSE", "MUSEAI", "TOKEN", "TOKENS",
     "SETTINGS", "HOURS", "JOINING", "USES", "LEFT", "COPY", "LINK", "CHUNG", "MOI",
@@ -502,55 +502,73 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
     .catch(() => {})
   await sleep(1500)
 
-  const container = page
-    .locator('div[role="dialog"], [data-slot="dialog-content"], [data-radix-popper-content-wrapper]')
+  // Prefer the actual Invite card containing "Invite friends" / "Copy referral link"
+  const inviteCard = page
+    .locator(
+      'div:visible:has-text("Invite friends"):has-text("Copy referral link"), div:visible:has-text("Mời bạn bè"):has-text("Sao chép liên kết"), div[role="dialog"]:visible, [data-slot="dialog-content"]:visible, [data-radix-popper-content-wrapper]:visible'
+    )
     .last()
-  const hasContainer = (await container.count().catch(() => 0)) > 0
+  const hasCard = (await inviteCard.count().catch(() => 0)) > 0
+  const scope = hasCard ? inviteCard : page
 
-  // Prefer scratching <canvas> inside dialog/page if present, else scratch the "Scratch to reveal" box
-  const scratchCanvas = (hasContainer ? container : page).locator("canvas:visible").first()
-  const scratchTextEl = (hasContainer ? container : page)
-    .locator(':has-text("Scratch to reveal"), :has-text("Kéo để hiển thị"), :has-text("Cào để hiển thị")')
-    .last()
-
-  let scratchBoxRect = null
-  if ((await scratchCanvas.count().catch(() => 0)) > 0) {
-    const cBox = await scratchCanvas.boundingBox().catch(() => null)
-    if (cBox && cBox.width >= 60 && cBox.height >= 20) {
-      scratchBoxRect = cBox
+  // Scratch up to 4 rounds until "Scratch to reveal" disappears or Copy referral link becomes enabled
+  for (let round = 0; round < 4; round++) {
+    const scratchTextEl = scope
+      .locator(':text("Scratch to reveal"), :text("Kéo để hiển thị"), :text("Cào để hiển thị")')
+      .last()
+    const scratchStillVisible = await scratchTextEl.isVisible().catch(() => false)
+    if (!scratchStillVisible && round > 0) {
+      break
     }
-  }
-  if (!scratchBoxRect && (await scratchTextEl.count().catch(() => 0)) > 0) {
-    const tBox = await scratchTextEl.boundingBox().catch(() => null)
-    if (tBox && tBox.width >= 40 && tBox.height >= 16) {
-      scratchBoxRect = tBox
-    }
-  }
 
-  if (scratchBoxRect) {
-    console.log(`${logPrefix}Đang cào lớp phủ mã mời (${Math.round(scratchBoxRect.width)}x${Math.round(scratchBoxRect.height)})...`)
-    const startX = scratchBoxRect.x + Math.min(15, scratchBoxRect.width * 0.1)
-    const endX = scratchBoxRect.x + scratchBoxRect.width - Math.min(15, scratchBoxRect.width * 0.1)
-    const rows = [0.22, 0.36, 0.5, 0.64, 0.78]
+    let scratchBoxRect = null
+    const scratchCanvas = scope.locator("canvas:visible").first()
+    if ((await scratchCanvas.count().catch(() => 0)) > 0) {
+      const cBox = await scratchCanvas.boundingBox().catch(() => null)
+      if (cBox && cBox.width >= 60 && cBox.height >= 20) {
+        scratchBoxRect = cBox
+      }
+    }
+    if (!scratchBoxRect && (await scratchTextEl.count().catch(() => 0)) > 0) {
+      const tBox = await scratchTextEl.boundingBox().catch(() => null)
+      const pBox = await scratchTextEl
+        .locator("..")
+        .boundingBox()
+        .catch(() => null)
+      if (pBox && pBox.width >= 120 && pBox.width <= 500 && pBox.height >= 24 && pBox.height <= 120) {
+        scratchBoxRect = pBox
+      } else if (tBox && tBox.width >= 40 && tBox.height >= 16) {
+        scratchBoxRect = tBox
+      }
+    }
+
+    if (!scratchBoxRect) {
+      if (round === 0) await sleep(600)
+      continue
+    }
+
+    console.log(
+      `${logPrefix}Đang cào lớp phủ mã mời lần ${round + 1} (${Math.round(scratchBoxRect.width)}x${Math.round(scratchBoxRect.height)})...`
+    )
+    const startX = scratchBoxRect.x + Math.min(10, scratchBoxRect.width * 0.06)
+    const endX = scratchBoxRect.x + scratchBoxRect.width - Math.min(10, scratchBoxRect.width * 0.06)
+    const rows = [0.2, 0.35, 0.5, 0.65, 0.8]
     await page.mouse.move(startX, scratchBoxRect.y + scratchBoxRect.height * rows[0])
     await page.mouse.down()
-    for (let sweep = 0; sweep < 15; sweep++) {
+    for (let sweep = 0; sweep < 14; sweep++) {
       const ratio = rows[sweep % rows.length]
       const curY = scratchBoxRect.y + scratchBoxRect.height * ratio
-      await page.mouse.move(endX, curY, { steps: 8 })
-      await page.mouse.move(startX, curY, { steps: 8 })
+      await page.mouse.move(endX, curY, { steps: 6 })
+      await page.mouse.move(startX, curY, { steps: 6 })
     }
     await page.mouse.up()
-    await sleep(400)
-    await page.mouse
-      .click(
-        scratchBoxRect.x + scratchBoxRect.width / 2,
-        scratchBoxRect.y + scratchBoxRect.height / 2
-      )
-      .catch(() => {})
-    await sleep(700)
+    await sleep(800)
+
+    const revealedNow = !(await scratchTextEl.isVisible().catch(() => false))
+    if (revealedNow) break
   }
 
+  const cleanOtp = String(otpCode || "").trim().toUpperCase()
   const extractCodeFromString = (raw) => {
     if (!raw) return ""
     const patterns = [
@@ -561,7 +579,9 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
       const m = raw.match(re)
       if (m) {
         const cand = m[1].toUpperCase()
-        if (!INVALID_WORDS.has(cand) && /[A-Z0-9]{5,8}/.test(cand)) return cand
+        if (cand && cand !== cleanOtp && !INVALID_WORDS.has(cand) && /[A-Z0-9]{5,8}/.test(cand)) {
+          return cand
+        }
       }
     }
     return ""
@@ -573,29 +593,25 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
 
   // Poll up to ~8s after scratching so proxy API responses for reveal/copy have time to settle
   for (let attempt = 0; attempt < 8; attempt++) {
-    const copyBtn = (hasContainer ? container : page)
+    const copyBtn = scope
       .locator(
         'button:visible:has-text("Copy referral link"), button:visible:has-text("Copy link"), button:visible:has-text("Copy code"), button:visible:has-text("Sao chép liên kết"), [role="button"]:visible:has-text("Copy referral link")'
       )
       .first()
-    if ((await copyBtn.count().catch(() => 0)) > 0) {
+    if ((await copyBtn.count().catch(() => 0)) > 0 && (await copyBtn.isEnabled().catch(() => false))) {
+      // Clear clipboard first so stale OTP or user clipboard is never misread
+      await page.evaluate(() => navigator.clipboard.writeText("")).catch(() => {})
       await copyBtn.click({ force: true }).catch(() => {})
       await sleep(500)
       const clip = (await page.evaluate(() => navigator.clipboard.readText()).catch(() => "")) || ""
       if (clip) {
         console.log(`${logPrefix}Clipboard đọc được: ${clip.slice(0, 80)}`)
         code = extractCodeFromString(clip)
-        if (!code) {
-          const trimmedClip = clip.trim().toUpperCase()
-          if (/^[A-Z0-9]{5,8}$/.test(trimmedClip) && !INVALID_WORDS.has(trimmedClip)) {
-            code = trimmedClip
-          }
-        }
       }
     }
 
-    dText = hasContainer
-      ? (await container.innerText().catch(() => "")) || ""
+    dText = hasCard
+      ? (await inviteCard.innerText().catch(() => "")) || ""
       : (await page.evaluate(() => document.body.innerText).catch(() => "")) || ""
 
     const mFriends = dText.match(/(\d+)\s*friend[s]?\s*(?:has|have)\s*redeemed/i)
@@ -614,7 +630,7 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
     }
 
     if (!code) {
-      const inputVals = await (hasContainer ? container : page)
+      const inputVals = await scope
         .locator("input")
         .evaluateAll((els) => els.map((el) => el.value || "").filter(Boolean))
         .catch(() => [])
@@ -625,7 +641,7 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
           break
         }
         const up = val.trim().toUpperCase()
-        if (/^[A-Z0-9]{5,8}$/.test(up) && !INVALID_WORDS.has(up)) {
+        if (/^[A-Z0-9]{5,8}$/.test(up) && up !== cleanOtp && !INVALID_WORDS.has(up)) {
           code = up
           break
         }
@@ -635,7 +651,7 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
     if (!code) {
       for (const rawLine of dText.split(/\r?\n/)) {
         const ln = rawLine.trim().toUpperCase()
-        if (/^[A-Z0-9]{5,8}$/.test(ln) && !INVALID_WORDS.has(ln)) {
+        if (/^[A-Z0-9]{5,8}$/.test(ln) && ln !== cleanOtp && !INVALID_WORDS.has(ln)) {
           code = ln
           break
         }
@@ -649,7 +665,7 @@ async function extractInviteCodeFromMuse(page, jobId = "") {
   let debugReason = null
   if (!code) {
     await page.screenshot({ path: "debug-invite-fail.png", fullPage: false }).catch(() => {})
-    debugReason = `Không trích được mã mời (${hasContainer ? "dialog" : "body"} @ ${page.url()}). Text: ${dText.replace(/\s+/g, " ").slice(0, 180)}`
+    debugReason = `Không trích được mã mời (${hasCard ? "card" : "body"} @ ${page.url()}). Text: ${dText.replace(/\s+/g, " ").slice(0, 180)}`
     console.warn(`${logPrefix}${debugReason}`)
   }
 
@@ -1040,12 +1056,15 @@ async function processJob(job) {
                   .locator('button:visible:has-text("New Task"), button:visible:has-text("New Chat"), button:visible:has-text("Invite"), button:visible:has-text("Mời"), [role="button"]:visible:has-text("Invite"), [role="button"]:visible:has-text("Mời"), textarea:visible, [contenteditable="true"]:visible, :has-text("Đoạn chat"), :has-text("Chats"), :has-text("Things to know")')
                   .count()
             if (homeCount > 0) {
+              if (bodyTxt.includes("before we get started") || bodyTxt.includes("what's your name")) {
+                sawNewAccountFlow = true
+              }
               const accountState = sawNewAccountFlow ? "created" : "existing"
               if (job.jobType === "lookup_invite" || job.hasBuff30B) {
                 console.log(`[Job ${job.id}] Đã vào Muse Workspace (${accountState}), chờ trang tải xong rồi mở Invite...`)
                 await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {})
                 await sleep(2500)
-                const { inviteCode, inviteUses, debugReason } = await extractInviteCodeFromMuse(page, job.id)
+                const { inviteCode, inviteUses, debugReason } = await extractInviteCodeFromMuse(page, job.id, latest.otpCode)
                 if (job.jobType === "lookup_invite") {
                   if (inviteCode) {
                     await reportJob(job.id, {
