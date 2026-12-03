@@ -1,74 +1,54 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { MuseVipPackageConfig } from "@/lib/muse-vip-config"
 import { formatPrice } from "@/lib/utils"
+import { useToast } from "@/hooks/use-toast"
 import {
   ArrowRight,
-  CheckCircle2,
   ExternalLink,
-  Info,
-  KeyRound,
-  Mail,
+  Loader2,
   MessageCircle,
   ShieldCheck,
   Sparkles,
-  Zap,
 } from "lucide-react"
 
 interface MuseVipClientProps {
   isEnabled: boolean
   productName: string
   packages: MuseVipPackageConfig[]
+  workerOnline?: boolean
+  vpnCountry?: string | null
 }
 
 const RAW_ZALO_PHONE = process.env.NEXT_PUBLIC_ZALO_PHONE_1 || "0356970964"
 const ZALO_PHONE = RAW_ZALO_PHONE.replace(/\D/g, "") || "0356970964"
 
-const GUIDE_STEPS = [
-  {
-    step: "01",
-    title: "Chọn gói muốn tạo",
-    description:
-      "Chọn gói Tạo Tài Khoản Muse Trắng (Chính chủ) hoặc gói kèm sẵn Buff 30B Token phù hợp với nhu cầu của bạn.",
-    icon: Sparkles,
-  },
-  {
-    step: "02",
-    title: "Nhắn Zalo Admin & gửi Gmail của bạn",
-    description:
-      "Bấm nút Nhắn Zalo Tạo Acc Ngay ở khung bên phải để gửi nhanh thông tin gói đã chọn cùng địa chỉ Gmail muốn đăng ký.",
-    icon: MessageCircle,
-  },
-  {
-    step: "03",
-    title: "Cung cấp mã OTP 6 số gửi về Gmail khi được yêu cầu",
-    description:
-      "Khi Admin tiến hành tạo tài khoản, hệ thống Muse sẽ gửi mã xác thực OTP 6 số về hộp thư Gmail của bạn (kiểm tra cả mục Thư rác / Quảng cáo).",
-    icon: KeyRound,
-  },
-  {
-    step: "04",
-    title: "Nhận tài khoản chính chủ & kiểm tra số dư",
-    description:
-      "Hoàn tất xác thực trong vài phút. Bạn đăng nhập bằng chính Gmail của mình và kiểm tra trạng thái tài khoản / Token (nếu chọn gói kèm Buff 30B).",
-    icon: ShieldCheck,
-  },
-] as const
-
 export function MuseVipClient({
-  isEnabled: _isEnabled,
+  isEnabled,
   productName,
   packages,
+  workerOnline = false,
 }: MuseVipClientProps) {
-  const [selectedKey, setSelectedKey] = useState<string>(
-    packages[0]?.key || ""
+  const router = useRouter()
+  const { toast } = useToast()
+  const [selectedKey, setSelectedKey] = useState<string>(packages[0]?.key || "")
+  const [email, setEmail] = useState("")
+  const [consentAccepted, setConsentAccepted] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [idempotencyKey] = useState(() =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `mv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
   )
 
   const selectedPackage = useMemo(() => {
     return packages.find((pkg) => pkg.key === selectedKey) || packages[0]
   }, [packages, selectedKey])
+
+  const trimmedEmail = email.trim().toLowerCase()
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)
 
   const zaloMessage = useMemo(() => {
     if (!selectedPackage) {
@@ -81,23 +61,184 @@ export function MuseVipClient({
     return `https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(zaloMessage)}`
   }, [zaloMessage])
 
+  const canAutoOrder = isEnabled && workerOnline
+
+  const handleAutoCheckout = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!selectedPackage) return
+    if (!isValidEmail) {
+      toast({
+        title: "Thiếu Gmail nhận tài khoản",
+        description: "Vui lòng nhập địa chỉ Gmail chính chủ hợp lệ.",
+        variant: "destructive",
+      })
+      return
+    }
+    if (!consentAccepted) {
+      toast({
+        title: "Chưa xác nhận thông tin",
+        description: "Vui lòng tick xác nhận thông tin gói và Gmail trước khi tạo đơn.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const res = await fetch("/api/muse-vip/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          variantId: selectedPackage.variantId,
+          packageKey: selectedPackage.key,
+          quantity: 1,
+          email: trimmedEmail,
+          consentAccepted,
+          idempotencyKey,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        toast({
+          title: "Không thể tạo đơn",
+          description: data.error || "Vui lòng thử lại sau.",
+          variant: "destructive",
+        })
+        return
+      }
+      router.push(`/order/${data.id}?token=${encodeURIComponent(data.accessToken)}`)
+    } catch {
+      toast({
+        title: "Lỗi kết nối",
+        description: "Không thể kết nối máy chủ, vui lòng thử lại.",
+        variant: "destructive",
+      })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left column: Packages + Step-by-step Guide */}
-      <div className="lg:col-span-7 space-y-5">
-        {/* 1. Bảng gói Tạo Acc Chính Chủ */}
-        <section className="rounded-2xl border border-white/10 bg-[#111c1e] p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-heading font-bold text-base sm:text-lg text-white flex items-center gap-2">
-              <Sparkles className="size-4 text-primary" />
-              <span>1. Bảng gói Tạo Acc Chính Chủ</span>
-            </h2>
-            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 text-white/60">
-              {packages.length} gói tham khảo
-            </span>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 lg:gap-10 items-start">
+      {/* Left Column: Unboxed Hero & 3-Step Vertical Stepper (matches /buff-muse) */}
+      <aside className="lg:col-span-5 space-y-5 lg:pt-2">
+        <div className="space-y-3">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border border-white/12 bg-white/[0.04] text-primary">
+            <Sparkles className="size-3.5 shrink-0" />
+            <span>Chính chủ · Kích hoạt tự động</span>
+          </span>
+
+          <h1 className="font-heading font-bold text-2xl sm:text-4xl tracking-tight leading-[1.12] text-[#F3F6F8]">
+            Tạo Tài Khoản <span className="text-[#EAB067]">Muse AI</span>
+          </h1>
+
+          <p className="text-xs sm:text-sm text-white/65 leading-relaxed">
+            Đăng ký trực tiếp trên Gmail chính chủ của bạn. Xác thực mã OTP 6 số ngay trên web và kích hoạt hoàn tất sau 1–3 phút.
+          </p>
+        </div>
+
+        <div className="border-t border-dashed border-white/12 pt-5 space-y-4">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/80">
+            <ShieldCheck className="size-4 text-primary shrink-0" />
+            <span>Quy trình xử lý tự động</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3">
+          <ol className="relative space-y-3.5 text-xs text-white/65 leading-relaxed">
+            <div
+              aria-hidden="true"
+              className="absolute left-3 top-3 bottom-3 w-px bg-gradient-to-b from-primary/45 via-white/15 to-emerald-400/35"
+            />
+            <li className="relative flex gap-3">
+              <span className="relative z-10 size-6 rounded-full border border-primary/40 bg-[#0d1618] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+                1
+              </span>
+              <div>
+                <strong className="text-white/95 block mb-0.5">Chọn gói &amp; Nhập Gmail</strong>
+                Chọn gói Muse Trắng hoặc kèm 30B Token, điền Gmail chính chủ của bạn.
+              </div>
+            </li>
+            <li className="relative flex gap-3">
+              <span className="relative z-10 size-6 rounded-full border border-primary/40 bg-[#0d1618] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+                2
+              </span>
+              <div>
+                <strong className="text-white/95 block mb-0.5">Xác nhận đơn / VietQR</strong>
+                Tạo đơn miễn phí ngay lập tức hoặc quét VietQR đối soát tự động 24/7.
+              </div>
+            </li>
+            <li className="relative flex gap-3">
+              <span className="relative z-10 size-6 rounded-full border border-emerald-400/40 bg-[#0d1618] text-[11px] font-bold text-emerald-400 flex items-center justify-center shrink-0">
+                3
+              </span>
+              <div>
+                <strong className="text-white/95 block mb-0.5">Nhập mã OTP 6 số</strong>
+                Lấy mã OTP gửi về Gmail, nhập trực tiếp trên web để hoàn tất kích hoạt.
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div className="border-t border-dashed border-white/12 pt-4 flex items-center justify-between text-xs">
+          <span className="text-white/55">Cần hỗ trợ nhanh?</span>
+          <a
+            href={zaloHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/12 bg-white/[0.04] hover:bg-white/[0.08] text-white/90 font-medium transition-colors"
+          >
+            <MessageCircle className="size-3.5 text-primary" />
+            <span>Nhắn Zalo →</span>
+          </a>
+        </div>
+      </aside>
+
+      {/* Right Column: Elevated Matte Action Card (matches /buff-muse) */}
+      <form
+        onSubmit={handleAutoCheckout}
+        className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-[#24353D] border-t-2 border-t-[#EAB067]/85 bg-[#131F25] p-4 sm:p-6 space-y-5 shadow-2xl shadow-black/60"
+      >
+        {/* Header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#24353D]/80">
+          <div className="flex items-center gap-2.5">
+            <span className="size-8 rounded-xl bg-[#EAB067]/15 border border-[#EAB067]/30 flex items-center justify-center text-[#EAB067]">
+              <Sparkles className="size-4" />
+            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-[#F3F6F8]">
+                Dịch Vụ Tạo Tài Khoản Muse AI
+              </h2>
+              <p className="text-[11px] sm:text-xs text-white/55">
+                Gmail chính chủ · Kích hoạt OTP trực tiếp trên web
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+              canAutoOrder
+                ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+                : "bg-amber-500/10 text-amber-300 border-amber-500/30"
+            }`}
+          >
+            <span
+              className={`size-1.5 rounded-full ${
+                canAutoOrder ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+              }`}
+            />
+            {canAutoOrder ? "Sẵn sàng nhận đơn" : isEnabled ? "Đang bảo trì" : "Tạm ngưng"}
+          </span>
+        </div>
+
+        {/* 1. Package Selector (2 side-by-side cards like /buff-muse) */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-foreground">
+              1. Chọn gói tài khoản <span className="text-primary">*</span>
+            </span>
+            <span className="text-[11px] text-muted-foreground">Bảo mật Gmail chính chủ</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {packages.map((pkg) => {
               const isSelected = pkg.key === selectedPackage?.key
               return (
@@ -105,178 +246,135 @@ export function MuseVipClient({
                   key={pkg.key}
                   type="button"
                   onClick={() => setSelectedKey(pkg.key)}
-                  className={`w-full text-left rounded-xl border p-4 transition-all ${
+                  className={`relative text-left p-3.5 rounded-xl border transition-all active:scale-[0.98] cursor-pointer ${
                     isSelected
-                      ? "border-primary bg-primary/[0.08]"
-                      : "border-white/10 bg-[#182528]/70 hover:border-white/20 hover:bg-[#182528]"
+                      ? "border-[#EAB067] bg-[#EAB067]/[0.09] ring-1 ring-[#EAB067]/35"
+                      : "border-[#24353D] bg-[#0A1014] hover:border-[#364E59] hover:bg-[#18252B]/70"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-heading font-bold text-sm sm:text-base text-white">
-                          {pkg.name}
+                  <div className="font-heading font-bold text-sm text-white pr-2">
+                    {pkg.name}
+                  </div>
+                  <p className="text-[11px] text-white/55 mt-1 line-clamp-1">
+                    {pkg.description}
+                  </p>
+                  <div className="flex items-baseline gap-2 mt-2">
+                    <span className="text-sm font-bold text-primary tabular-nums">
+                      {pkg.priceCents === 0 ? "Miễn phí" : formatPrice(pkg.priceCents)}
+                    </span>
+                    {pkg.compareAtPriceCents !== null &&
+                      pkg.compareAtPriceCents > pkg.priceCents && (
+                        <span className="text-[11px] text-white/35 line-through tabular-nums">
+                          {formatPrice(pkg.compareAtPriceCents)}
                         </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/20">
-                          {pkg.badge}
-                        </span>
-                        {isSelected && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
-                            <CheckCircle2 className="size-3" />
-                            Đang chọn
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-white/60 leading-relaxed">
-                        {pkg.description}
-                      </p>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="font-heading font-bold text-base sm:text-lg text-primary">
-                        {formatPrice(pkg.priceCents)}
-                      </div>
-                      {pkg.compareAtPriceCents !== null &&
-                        pkg.compareAtPriceCents > pkg.priceCents && (
-                          <div className="text-[11px] text-white/35 line-through">
-                            {formatPrice(pkg.compareAtPriceCents)}
-                          </div>
-                        )}
-                    </div>
+                      )}
                   </div>
                 </button>
               )
             })}
           </div>
-        </section>
+        </div>
 
-        {/* 2. Hướng dẫn quy trình tạo tài khoản */}
-        <section className="rounded-2xl border border-white/10 bg-[#111c1e] p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-heading font-bold text-base sm:text-lg text-white flex items-center gap-2">
-              <Mail className="size-4 text-primary" />
-              <span>2. Hướng dẫn quy trình tạo tài khoản</span>
-            </h2>
-            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-400/20 text-emerald-300">
-              Hỗ trợ trực tiếp qua Zalo
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.07] p-3.5 text-xs text-amber-100/90 flex items-start gap-2.5">
-            <KeyRound className="size-4 text-primary shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              Tài khoản được đăng ký trực tiếp trên <strong>Gmail chính chủ</strong> của bạn. Vui lòng chuẩn bị sẵn Gmail chưa từng đăng ký Muse AI và giữ liên hệ trên Zalo để gửi mã OTP 6 số khi Admin thao tác.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3">
-            {GUIDE_STEPS.map((item) => {
-              const Icon = item.icon
-              return (
-                <div
-                  key={item.step}
-                  className="rounded-xl border border-white/10 bg-[#182528]/70 p-4 flex items-start gap-3.5"
-                >
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 font-heading text-xs font-bold text-primary">
-                    {item.step}
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="font-heading font-semibold text-sm text-white flex items-center gap-1.5">
-                      <Icon className="size-3.5 text-primary/90 shrink-0" />
-                      <span>{item.title}</span>
-                    </h3>
-                    <p className="text-xs text-white/65 leading-relaxed">
-                      {item.description}
-                    </p>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      </div>
-
-      {/* Right column: Summary & Zalo Contact Card */}
-      <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
-        <div className="rounded-2xl border border-white/10 bg-[#111c1e] p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-heading font-bold text-lg text-white">
-              Liên hệ tạo tài khoản
-            </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/25 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-              <MessageCircle className="size-3" />
-              <span>Zalo Admin</span>
-            </span>
-          </div>
-
-          <div className="space-y-2.5 text-sm border-y border-white/10 py-4">
-            <div className="flex items-start justify-between gap-3">
-              <span className="text-white/55 shrink-0">Gói đã chọn:</span>
-              <span className="text-white font-medium text-right">
-                {selectedPackage?.name || "-"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-white/55">Giá tham khảo:</span>
-              <span className="font-heading font-bold text-lg text-primary">
-                {formatPrice(selectedPackage?.priceCents || 0)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-white/55">Hình thức:</span>
-              <span className="text-emerald-400 text-xs font-medium">
-                Admin hỗ trợ trực tiếp qua Zalo
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-white/55">SĐT / Zalo Admin:</span>
-              <span className="text-white font-mono text-xs font-semibold">
-                {ZALO_PHONE}
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-white/10 bg-[#182528]/70 p-3 space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-white/45">
-              Tin nhắn điền sẵn khi bấm Zalo
-            </div>
-            <p className="text-xs text-white/80 leading-relaxed break-words">
-              “{zaloMessage}”
-            </p>
-          </div>
-
-          <a
-            href={zaloHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full py-3.5 px-5 rounded-xl bg-primary text-[#0c1517] font-heading font-bold text-sm hover:bg-primary/90 active:scale-[0.99] transition-all flex items-center justify-center gap-2"
-          >
-            <MessageCircle className="size-4" />
-            <span>Nhắn Zalo Tạo Acc Ngay</span>
-            <ExternalLink className="size-3.5" />
-          </a>
-
-          <div className="pt-1 border-t border-white/10">
-            <Link
-              href="/buff-muse"
-              className="w-full rounded-xl border border-white/10 bg-[#182528]/60 hover:bg-[#182528] hover:border-white/20 px-4 py-3 text-xs text-white/80 transition-colors flex items-center justify-between gap-2"
+        {/* 2. Customer Gmail Input (when Auto Order enabled) */}
+        {canAutoOrder && (
+          <div className="space-y-2">
+            <label
+              htmlFor="muse-vip-email"
+              className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-foreground block"
             >
-              <span className="flex items-center gap-2">
-                <Zap className="size-3.5 text-primary shrink-0" />
-                <span>Đã có tài khoản Muse? Buff Token tại đây</span>
-              </span>
-              <ArrowRight className="size-3.5 text-white/60 shrink-0" />
-            </Link>
+              2. Nhập Gmail chính chủ <span className="text-primary">*</span>
+            </label>
+            <div className="relative">
+              <input
+                id="muse-vip-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="tenban@gmail.com"
+                className={`w-full h-11 px-3.5 pr-20 rounded-xl bg-background border text-sm text-foreground placeholder:text-xs placeholder:text-muted-foreground/60 focus:outline-none transition-colors ${
+                  isValidEmail
+                    ? "border-emerald-500/45 focus:border-primary"
+                    : "border-border focus:border-primary"
+                }`}
+              />
+              {isValidEmail && (
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-emerald-400">
+                  ✓ Hợp lệ
+                </span>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="rounded-xl border border-white/10 bg-[#111c1e]/70 p-4 text-xs text-white/55 flex items-start gap-2.5">
-          <Info className="size-4 text-white/40 shrink-0 mt-0.5" />
-          <p className="leading-relaxed">
-            Trang Tạo Acc Muse hiện hỗ trợ tạo thủ công qua Zalo Admin (không đặt đơn tự động qua API), giúp kiểm tra Gmail và xác nhận mã OTP nhanh chóng, chính xác hơn.
-          </p>
+        {/* Summary & CTA */}
+        <div className="pt-2 border-t border-[#24353D]/80 space-y-3.5">
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-xs text-white/60 truncate">
+              Gói đã chọn: <strong className="text-white">{selectedPackage?.name || "-"}</strong>
+            </span>
+            <span className="text-xs text-white/60 shrink-0">
+              Tổng thanh toán:{" "}
+              <strong className="text-lg sm:text-xl font-extrabold text-[#F3F6F8] tabular-nums ml-1">
+                {selectedPackage?.priceCents === 0
+                  ? "Miễn phí"
+                  : formatPrice(selectedPackage?.priceCents || 0)}
+              </strong>
+            </span>
+          </div>
+
+          {canAutoOrder ? (
+            <>
+              <label className="flex items-start gap-2 text-xs text-white/70 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={consentAccepted}
+                  onChange={(e) => setConsentAccepted(e.target.checked)}
+                  className="mt-0.5 accent-[#EAB067]"
+                />
+                <span>
+                  {selectedPackage?.priceCents === 0
+                    ? "Tôi đã kiểm tra đúng gói và Gmail; sẵn sàng nhập mã OTP 6 số gửi về Gmail."
+                    : "Tôi đã kiểm tra đúng gói và Gmail; sẵn sàng nhập mã OTP 6 số sau khi thanh toán."}
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="group w-full h-12 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-[#0E161B] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer shadow-lg shadow-[#EAB067]/15"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    <span>Đang tạo đơn...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      {selectedPackage?.priceCents === 0
+                        ? "Tạo tài khoản miễn phí · Nhập OTP"
+                        : `Thanh toán ${formatPrice(selectedPackage?.priceCents || 0)} · Nhập OTP`}
+                    </span>
+                    <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+                  </>
+                )}
+              </button>
+            </>
+          ) : (
+            <a
+              href={zaloHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group w-full h-12 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-[#0E161B] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-lg shadow-[#EAB067]/15"
+            >
+              <MessageCircle className="size-4" />
+              <span>Nhắn Zalo tạo tài khoản ngay ({ZALO_PHONE})</span>
+              <ExternalLink className="size-3.5" />
+            </a>
+          )}
         </div>
-      </div>
+      </form>
     </div>
   )
 }

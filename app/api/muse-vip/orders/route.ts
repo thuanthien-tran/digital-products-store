@@ -5,10 +5,9 @@ import { validateEmail, validateQuantity, generateAccessToken } from '@/lib/vali
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit'
 import {
   MUSE_VIP_PRODUCT_SLUG,
+  MUSE_VIP_PACKAGE_DEFS,
   findPackageDefByExternalVariantId,
 } from '@/lib/muse-vip-config'
-import { getAccgiareProducts, normalizeAccgiareBaseUrl } from '@/lib/accgiare-affiliate'
-import { decryptSecret } from '@/lib/crypto'
 import { ORDER_EXPIRY_MS } from '@/lib/order-expiry'
 
 export async function POST(req: Request) {
@@ -26,6 +25,7 @@ export async function POST(req: Request) {
 
     const body = await req.json()
     const variantId = typeof body.variantId === 'string' ? body.variantId.trim() : ''
+    const packageKey = typeof body.packageKey === 'string' ? body.packageKey.trim() : ''
     const rawQty = Number(body.quantity ?? 1)
     const customerEmail = typeof body.email === 'string' ? body.email.trim() : ''
     const note = typeof body.note === 'string' ? body.note.trim() : ''
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!variantId) {
+    if (!variantId && !packageKey) {
       return NextResponse.json({ error: 'Vui lòng chọn gói sản phẩm cần mua.' }, { status: 400 })
     }
 
@@ -103,14 +103,76 @@ export async function POST(req: Request) {
     const quantity = Math.floor(rawQty)
 
     // Strict isolation: only allow variants belonging to the isolated Muse VIP product
-    const variant = await prisma.variant.findUnique({
-      where: { id: variantId },
-      include: {
-        product: true,
-        connection: true,
-        sourceProduct: true,
-      },
-    })
+    let variant = variantId
+      ? await prisma.variant.findUnique({
+          where: { id: variantId },
+          include: {
+            product: true,
+            connection: true,
+            sourceProduct: true,
+          },
+        })
+      : null
+
+    // Fallback: resolve or auto-provision Muse VIP product & variant by packageKey
+    if (!variant && packageKey) {
+      const def = MUSE_VIP_PACKAGE_DEFS.find((d) => d.key === packageKey)
+      if (def) {
+        let product = await prisma.product.findUnique({
+          where: { slug: MUSE_VIP_PRODUCT_SLUG },
+          include: {
+            variants: {
+              include: { product: true, connection: true, sourceProduct: true },
+            },
+          },
+        })
+        if (!product) {
+          product = await prisma.product.create({
+            data: {
+              name: 'Muse AI VIP — Kênh Chính Chủ & Token',
+              slug: MUSE_VIP_PRODUCT_SLUG,
+              description: 'Tạo tài khoản Muse AI chính chủ trên Gmail của bạn.',
+              deliveryType: 'service',
+              editorialStatus: 'published',
+              visibility: 'hidden',
+            },
+            include: {
+              variants: {
+                include: { product: true, connection: true, sourceProduct: true },
+              },
+            },
+          })
+        }
+
+        variant =
+          product.variants.find(
+            (v) =>
+              v.sourceProduct?.externalId === def.externalVariantId ||
+              v.name === def.defaultName
+          ) || null
+
+        if (!variant) {
+          variant = await prisma.variant.create({
+            data: {
+              productId: product.id,
+              name: def.defaultName,
+              priceCents: def.defaultPriceCents,
+              compareAtPriceCents: def.defaultCompareAtPriceCents,
+              providerPrice: def.defaultWholesaleVnd,
+              minQuantity: def.defaultMinQty,
+              maxQuantity: def.defaultMaxQty,
+              isActive: true,
+              sortOrder: def.sortOrder,
+            },
+            include: {
+              product: true,
+              connection: true,
+              sourceProduct: true,
+            },
+          })
+        }
+      }
+    }
 
     if (!variant || variant.product.slug !== MUSE_VIP_PRODUCT_SLUG) {
       return NextResponse.json(
@@ -127,13 +189,6 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: `Gói "${variant.name}" hiện đang tạm ngưng nhận đơn.` },
         { status: 400 }
-      )
-    }
-
-    if (!variant.connection?.isEnabled || !variant.connection.apiKeyEncrypted) {
-      return NextResponse.json(
-        { error: 'Kênh kết nối API nguồn hàng chưa sẵn sàng. Vui lòng thử lại sau.' },
-        { status: 503 }
       )
     }
 
@@ -156,31 +211,7 @@ export async function POST(req: Request) {
       )
     }
 
-    // Live check against AccGiaRe Affiliate API to confirm product still enabled & wholesale cost
-    let liveWholesaleCost = variant.providerPrice ?? pkgDef?.defaultWholesaleVnd ?? null
-    try {
-      const apiKey = decryptSecret(variant.connection.apiKeyEncrypted)
-      const baseUrl = normalizeAccgiareBaseUrl(variant.connection.baseUrl)
-      const liveCatalog = await getAccgiareProducts({ baseUrl, apiKey, timeoutMs: 6000 })
-
-      if (liveCatalog.success && liveCatalog.products && extVariantId) {
-        const remoteProd = liveCatalog.products.find((p) =>
-          p.variants?.some((v) => v.variantId === extVariantId)
-        )
-        if (remoteProd && !remoteProd.affiliateEnabled) {
-          return NextResponse.json(
-            { error: `Gói "${variant.name}" hiện đang tạm khóa trên hệ thống nguồn.` },
-            { status: 400 }
-          )
-        }
-        const remoteVar = remoteProd?.variants?.find((v) => v.variantId === extVariantId)
-        if (remoteVar && typeof remoteVar.wholesalePriceVnd === 'number') {
-          liveWholesaleCost = remoteVar.wholesalePriceVnd
-        }
-      }
-    } catch {
-      // Proceed with DB configuration if upstream check has transient latency
-    }
+    const liveWholesaleCost = variant.providerPrice ?? pkgDef?.defaultWholesaleVnd ?? null
 
     let code = generateOrderCode()
     let clash = await prisma.order.findUnique({ where: { code } })
@@ -191,8 +222,12 @@ export async function POST(req: Request) {
 
     const accessToken = generateAccessToken()
     const totalCents = variant.priceCents * quantity
+    const isFreeOrder = totalCents === 0
 
-    const noteParts = [`[MUSE_VIP]`, `[Nguồn: AccGiaRe Affiliate]`]
+    const noteParts = [`[MUSE_VIP]`, `[MUSE_SELF_REG]`, `[Nguồn: CapyGo Auto Worker]`]
+    if (isFreeOrder) {
+      noteParts.push(`[Miễn phí 0đ]`)
+    }
     if (pkgDef?.requiresCustomerGmail) {
       noteParts.push(`Gmail nhận TK: ${emailCheck.normalized}`)
     }
@@ -207,7 +242,7 @@ export async function POST(req: Request) {
         subtotalCents: totalCents,
         discountCents: 0,
         totalCents,
-        status: 'pending',
+        status: isFreeOrder ? 'paid' : 'pending',
         accessToken,
         note: noteParts.join(' | '),
         idempotencyKey,
@@ -221,7 +256,7 @@ export async function POST(req: Request) {
               productName: variant.product.name,
               variantName: variant.name,
               connectionId: variant.connectionId,
-              connectionName: variant.connection.name || 'AccGiaRe Affiliate API',
+              connectionName: 'CapyGo Auto Worker (VPN Canada)',
               providerCost: liveWholesaleCost,
               discountCents: 0,
             },
@@ -229,6 +264,29 @@ export async function POST(req: Request) {
         },
       },
     })
+
+    if (isFreeOrder) {
+      try {
+        const {
+          cancelActiveMuseRegJobsForEmail,
+          ensureMuseRegJobForOrder,
+        } = await import('@/lib/muse-reg-job')
+        await cancelActiveMuseRegJobsForEmail(order.email)
+        const isBuff30B =
+          Boolean(variant.name?.includes('30B')) ||
+          Boolean(extVariantId?.includes('30b')) ||
+          packageKey === 'muse-30b'
+        await ensureMuseRegJobForOrder({
+          orderId: order.id,
+          orderCode: order.code,
+          email: order.email,
+          packageKey: extVariantId || variant.id,
+          hasBuff30B: isBuff30B,
+        })
+      } catch (jobErr) {
+        console.error('[Free Muse VIP Order Queue Error]', jobErr)
+      }
+    }
 
     const res = NextResponse.json({
       id: order.id,

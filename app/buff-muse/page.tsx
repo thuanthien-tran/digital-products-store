@@ -21,12 +21,21 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
-export default async function BuffMusePage() {
-  const [settings, activeProduct, museVipConfig] = await Promise.all([
+export default async function BuffMusePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ code?: string }>
+}) {
+  const [settings, activeProduct, museVipConfig, resolvedSearchParams] = await Promise.all([
     getSiteSettings(),
     findTargetBuffMuseProduct(),
     getMuseVipStorefrontConfig(),
+    searchParams,
   ])
+  const initialInviteCode = (resolvedSearchParams?.code || "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .toUpperCase()
+    .slice(0, 12)
 
   const variants: BuffMuseVariant[] = (activeProduct?.variants || [])
     .filter((v) => v.isActive)
@@ -95,6 +104,7 @@ export default async function BuffMusePage() {
           productName={activeProduct?.name || "Buff Token Muse AI Chính Chủ"}
           isProductOutOfStock={isOutOfStock}
           variants={variants}
+          initialInviteCode={initialInviteCode}
         />
       </main>
 

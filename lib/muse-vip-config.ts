@@ -144,9 +144,10 @@ function mapPackagesFromProduct(
   const variants = product?.variants || []
 
   return MUSE_VIP_PACKAGE_DEFS.map((def) => {
-    const matched = variants.find(
-      (v) => v.sourceProduct?.externalId === def.externalVariantId
-    )
+    const matched =
+      variants.find((v) => v.sourceProduct?.externalId === def.externalVariantId) ||
+      variants.find((v) => v.sortOrder === def.sortOrder) ||
+      variants.find((v) => v.name === def.defaultName)
 
     const wholesaleVnd = matched?.providerPrice ?? matched?.sourceProduct?.sourcePrice ?? def.defaultWholesaleVnd
 
@@ -215,9 +216,7 @@ export async function getMuseVipAdminConfig(): Promise<MuseVipAdminConfig> {
   const isEnabled = Boolean(
     product &&
       product.editorialStatus === 'published' &&
-      product.statusOverride !== 'out_of_stock' &&
-      conn?.isEnabled &&
-      hasApiKey
+      product.statusOverride !== 'out_of_stock'
   )
 
   return {
@@ -246,7 +245,7 @@ export async function getMuseVipStorefrontConfig(): Promise<MuseVipStorefrontCon
 
   const allMapped = mapPackagesFromProduct(product).filter((p) => p.isActive)
   const purchasablePackages = allMapped.filter((p) => Boolean(p.variantId))
-  const configured = Boolean(product && conn?.isEnabled && conn?.apiKeyEncrypted)
+  const configured = Boolean(product)
   const isEnabled = Boolean(
     configured &&
       product &&
@@ -286,34 +285,30 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
   const existingConn = await getMuseVipConnectionRecord()
   const rawKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : ''
 
-  if (!rawKey && !existingConn?.apiKeyEncrypted) {
-    throw new Error('Vui lòng nhập API Key AccGiaRe Affiliate (ctv_...) để kích hoạt kết nối.')
-  }
-
   const cleanBaseUrl = normalizeAccgiareBaseUrl(input.baseUrl || existingConn?.baseUrl)
   const cleanProductName = input.productName.trim() || 'Muse AI VIP — Kênh Chính Chủ & Token'
 
   await prisma.$transaction(async (tx) => {
-    // 1. Upsert ProviderConnection
-    let connId = existingConn?.id || ''
+    // 1. Only update/create AccGiaRe ProviderConnection if a key was entered or already exists
+    let connId: string | null = existingConn?.id || null
     if (existingConn) {
-      const connData: Record<string, unknown> = {
-        provider: 'accgiare',
-        baseUrl: cleanBaseUrl,
-        // Keep the shared AccGiaRe API connection enabled whenever a key exists so /buff-muse
-        // Auto-API still works even if /muse-vip (account creation) is toggled off.
-        isEnabled: true,
+      if (rawKey || input.baseUrl) {
+        const connData: Record<string, unknown> = {
+          provider: 'accgiare',
+          baseUrl: cleanBaseUrl,
+        }
+        if (rawKey) {
+          connData.apiKeyEncrypted = encryptSecret(rawKey)
+          connData.apiKeyMasked = maskApiKey(rawKey)
+          connData.isEnabled = true
+        }
+        await tx.providerConnection.update({
+          where: { id: existingConn.id },
+          data: connData,
+        })
       }
-      if (rawKey) {
-        connData.apiKeyEncrypted = encryptSecret(rawKey)
-        connData.apiKeyMasked = maskApiKey(rawKey)
-      }
-      await tx.providerConnection.update({
-        where: { id: existingConn.id },
-        data: connData,
-      })
       connId = existingConn.id
-    } else {
+    } else if (rawKey) {
       const createdConn = await tx.providerConnection.create({
         data: {
           name: 'AccGiaRe Affiliate API',
@@ -340,8 +335,8 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
     const productData = {
       name: cleanProductName,
       description:
-        'Trang bán thử riêng các gói Tạo Tài Khoản Muse Chính Chủ (Muse Trắng & Muse + Buff 30B) kết nối trực tiếp AccGiaRe Affiliate API.',
-      deliveryType: 'serials',
+        'Trang tạo tài khoản Muse AI chính chủ (Muse Trắng & Muse + Buff 30B) trực tiếp trên Gmail của bạn.',
+      deliveryType: 'service',
       fulfillmentType: 'serials',
       quantityMode: 'flexible',
       requiresInviteCode: false,
@@ -349,7 +344,7 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
       editorialStatus: 'published',
       statusOverride: input.isEnabled ? 'auto' : 'out_of_stock',
       serviceInstructions:
-        '• Gói Tạo Tài Khoản Muse Chính Chủ đăng ký trực tiếp bằng Gmail của bạn.\n• Sau khi thanh toán VietQR, hệ thống đã chuyển yêu cầu sang nguồn xử lý; nếu cần xác thực mã OTP 6 số gửi về Gmail, vui lòng giữ liên hệ hoặc nhắn Admin qua Zalo để hoàn tất trong vài phút.',
+        '• Gói Tạo Tài Khoản Muse Chính Chủ đăng ký trực tiếp bằng Gmail của bạn.\n• Hệ thống tự động mở Muse.ai và yêu cầu bạn nhập mã OTP 6 số gửi về Gmail ngay trên trang đơn hàng.',
     }
 
     const productId = existingProduct
@@ -372,12 +367,13 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
           })
         ).id
 
-    // 3. Upsert SourceProduct & Variant for each of the 3 Muse VIP packages
+    // 3. Upsert Variant for each of the Muse VIP packages (independent of AccGiaRe API)
     const existingVariants = existingProduct?.variants || []
+    const keptVariantIds = new Set<string>()
 
     for (const def of MUSE_VIP_PACKAGE_DEFS) {
       const pkgInput = input.packages.find((p) => p.key === def.key)
-      const priceCents = Math.max(1000, Math.round(pkgInput?.priceCents ?? def.defaultPriceCents))
+      const priceCents = Math.max(0, Math.round(pkgInput?.priceCents ?? def.defaultPriceCents))
       const wholesaleVnd = Math.max(
         0,
         Math.round(pkgInput?.wholesaleVnd ?? def.defaultWholesaleVnd)
@@ -394,41 +390,46 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
       const variantName = pkgInput?.name?.trim() || def.defaultName
       const isActive = pkgInput ? Boolean(pkgInput.isActive) : true
 
-      const sourceProd = await tx.sourceProduct.upsert({
-        where: {
-          connectionId_externalId: {
-            connectionId: connId,
-            externalId: def.externalVariantId,
+      let sourceProdId: string | null = null
+      if (connId) {
+        const sourceProd = await tx.sourceProduct.upsert({
+          where: {
+            connectionId_externalId: {
+              connectionId: connId,
+              externalId: def.externalVariantId,
+            },
           },
-        },
-        update: {
-          provider: 'accgiare',
-          sourceName: variantName,
-          sourcePrice: wholesaleVnd,
-          sourceRegularPrice: compareAtPriceCents,
-          sourceStock: 99,
-          maxQuantity: maxQty,
-          sourceStatus: 'available',
-          editorialStatus: 'ignored', // Keep out of Admin draft-queue clutter
-          lastSyncedAt: new Date(),
-        },
-        create: {
-          connectionId: connId,
-          provider: 'accgiare',
-          externalId: def.externalVariantId,
-          sourceName: variantName,
-          sourcePrice: wholesaleVnd,
-          sourceRegularPrice: compareAtPriceCents,
-          sourceStock: 99,
-          maxQuantity: maxQty,
-          sourceStatus: 'available',
-          editorialStatus: 'ignored',
-        },
-      })
+          update: {
+            provider: 'accgiare',
+            sourceName: variantName,
+            sourcePrice: wholesaleVnd,
+            sourceRegularPrice: compareAtPriceCents,
+            sourceStock: 99,
+            maxQuantity: maxQty,
+            sourceStatus: 'available',
+            editorialStatus: 'ignored',
+            lastSyncedAt: new Date(),
+          },
+          create: {
+            connectionId: connId,
+            provider: 'accgiare',
+            externalId: def.externalVariantId,
+            sourceName: variantName,
+            sourcePrice: wholesaleVnd,
+            sourceRegularPrice: compareAtPriceCents,
+            sourceStock: 99,
+            maxQuantity: maxQty,
+            sourceStatus: 'available',
+            editorialStatus: 'ignored',
+          },
+        })
+        sourceProdId = sourceProd.id
+      }
 
-      const matchedVariant = existingVariants.find(
-        (v) => v.sourceProduct?.externalId === def.externalVariantId
-      )
+      const matchedVariant =
+        existingVariants.find((v) => v.sourceProduct?.externalId === def.externalVariantId) ||
+        existingVariants.find((v) => v.sortOrder === def.sortOrder) ||
+        existingVariants.find((v) => v.name === def.defaultName)
 
       const variantData = {
         name: variantName,
@@ -438,12 +439,12 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
         maxQuantity: maxQty,
         sortOrder: def.sortOrder,
         isActive,
-        provider: 'accgiare',
-        providerPrice: wholesaleVnd,
+        provider: 'self_hosted',
+        providerPrice: 0,
         providerStock: 99,
-        syncWithProvider: true,
+        syncWithProvider: false,
         connectionId: connId,
-        sourceProductId: sourceProd.id,
+        sourceProductId: sourceProdId,
       }
 
       if (matchedVariant) {
@@ -451,20 +452,21 @@ export async function saveMuseVipAdminConfig(input: SaveMuseVipInput): Promise<M
           where: { id: matchedVariant.id },
           data: variantData,
         })
+        keptVariantIds.add(matchedVariant.id)
       } else {
-        await tx.variant.create({
+        const createdVar = await tx.variant.create({
           data: {
             ...variantData,
             productId,
           },
         })
+        keptVariantIds.add(createdVar.id)
       }
     }
 
-    // Deactivate deprecated packages (e.g. var-muse-1b-kbh) if present from an earlier version
-    const activeExtIds: string[] = MUSE_VIP_PACKAGE_DEFS.map((d) => d.externalVariantId)
+    // Deactivate deprecated packages if any
     for (const v of existingVariants) {
-      if (!v.sourceProduct?.externalId || !activeExtIds.includes(v.sourceProduct.externalId)) {
+      if (!keptVariantIds.has(v.id)) {
         await tx.variant.update({
           where: { id: v.id },
           data: { isActive: false },

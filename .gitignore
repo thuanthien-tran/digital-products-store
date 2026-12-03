@@ -60,3 +60,9 @@ prisma/*.bak*
 
 # Local video generation workspaces (large media)
 scripts/video-gen-*/
+
+# Worker dependencies, runtime temp files, VPN private configs & debug screenshots
+workers/**/node_modules/
+workers/**/.runtime/
+workers/**/*.conf
+workers/**/debug-*.png

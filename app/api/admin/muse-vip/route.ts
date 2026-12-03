@@ -74,9 +74,9 @@ export async function PUT(req: Request) {
       }
 
       const priceCents = Math.round(Number(found.priceCents))
-      if (!Number.isFinite(priceCents) || priceCents < 1000 || priceCents > 100000000) {
+      if (!Number.isFinite(priceCents) || priceCents < 0 || priceCents > 100000000) {
         return NextResponse.json(
-          { error: `Giá bán gói "${name}" phải từ 1.000đ đến 100.000.000đ` },
+          { error: `Giá bán gói "${name}" phải từ 0đ đến 100.000.000đ` },
           { status: 400 }
         )
       }

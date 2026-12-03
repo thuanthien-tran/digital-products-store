@@ -50,6 +50,15 @@ interface OrderStatusProps {
     serviceInstructions: string | null
   }>
   isMuseVipService?: boolean
+  initialMuseJob?: {
+    id: string
+    status: string
+    step: string
+    otpError: string | null
+    errorMessage: string | null
+    hasBuff30B: boolean
+    updatedAt: string
+  } | null
 }
 
 export function OrderStatus({
@@ -70,6 +79,7 @@ export function OrderStatus({
   accountName,
   items,
   isMuseVipService = false,
+  initialMuseJob = null,
 }: OrderStatusProps) {
   const { toast } = useToast()
   const [status, setStatus] = useState(initialStatus)
@@ -78,6 +88,13 @@ export function OrderStatus({
     initialRemainingCents !== undefined ? initialRemainingCents : Math.max(0, totalCents - initialTotalPaid)
   )
   const [currentItems, setCurrentItems] = useState(items)
+  const [museJob, setMuseJob] = useState(initialMuseJob)
+  const [otpInput, setOtpInput] = useState("")
+  const [otpSubmitting, setOtpSubmitting] = useState(false)
+  const [otpResending, setOtpResending] = useState(false)
+  const [otpCancelling, setOtpCancelling] = useState(false)
+  const [otpFeedback, setOtpFeedback] = useState<string | null>(null)
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState<number>(300)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [pollingError, setPollingError] = useState(false)
   const [qrLoaded, setQrLoaded] = useState(true)
@@ -151,12 +168,36 @@ export function OrderStatus({
         (it.buffFulfillment.usedMethod === "manual_queue" && it.buffFulfillment.status === "pending"))
   )
 
-  // Polling check order status until paid (+ any active buff job settles) or cancelled/refunded
+  const hasActiveMuseJob = Boolean(
+    museJob &&
+      !["completed", "need_admin", "failed", "cancelled"].includes(museJob.status)
+  )
+
+  // 5-minute OTP countdown timer while Worker is waiting for user's OTP
+  useEffect(() => {
+    if (!museJob || museJob.step !== "waiting_otp") return
+    const calcRem = () => {
+      const startMs = new Date(museJob.updatedAt).getTime()
+      if (!Number.isFinite(startMs)) return 300
+      const elapsed = Math.floor((Date.now() - startMs) / 1000)
+      return Math.max(0, 300 - elapsed)
+    }
+    const initT = setTimeout(() => setOtpSecondsLeft(calcRem()), 0)
+    const tick = setInterval(() => {
+      setOtpSecondsLeft(calcRem())
+    }, 1000)
+    return () => {
+      clearTimeout(initT)
+      clearInterval(tick)
+    }
+  }, [museJob])
+
+  // Polling check order status until paid (+ any active buff/muse job settles) or cancelled/refunded
   useEffect(() => {
     if (status === "cancelled" || status === "refunded") return
-    if (status === "paid" && !hasPendingBuff) return
+    if (status === "paid" && !hasPendingBuff && !hasActiveMuseJob) return
 
-    const pollMs = status === "paid" ? 4000 : 3000
+    const pollMs = status === "paid" ? 2500 : 3000
     const interval = setInterval(async () => {
       try {
         const res = await fetch(`/api/orders/${orderId}/status`)
@@ -176,6 +217,9 @@ export function OrderStatus({
         if (Array.isArray(data.items)) {
           setCurrentItems(data.items)
         }
+        if (data.museJob !== undefined) {
+          setMuseJob(data.museJob)
+        }
 
         const stillBuffing = Array.isArray(data.items)
           ? data.items.some(
@@ -187,10 +231,15 @@ export function OrderStatus({
             )
           : false
 
+        const stillMuseWorking = Boolean(
+          data.museJob &&
+            !["completed", "need_admin", "failed", "cancelled"].includes(data.museJob.status)
+        )
+
         if (
           data.status === "cancelled" ||
           data.status === "refunded" ||
-          (data.status === "paid" && !stillBuffing)
+          (data.status === "paid" && !stillBuffing && !stillMuseWorking)
         ) {
           clearInterval(interval)
         }
@@ -200,7 +249,7 @@ export function OrderStatus({
     }, pollMs)
 
     return () => clearInterval(interval)
-  }, [orderId, status, hasPendingBuff])
+  }, [orderId, status, hasPendingBuff, hasActiveMuseJob])
 
   const copyText = (text: string, keyName: string) => {
     navigator.clipboard.writeText(text)
@@ -477,6 +526,255 @@ export function OrderStatus({
                           <strong className="text-[#F3F6F8] block mb-0.5">Hướng dẫn kích hoạt:</strong>
                           {item.serviceInstructions}
                         </p>
+                      )}
+                    </div>
+                  ) : museJob ? (
+                    <div className="p-4 rounded-xl border border-[#24353D] bg-[#0B1216] space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#F3F6F8] flex items-center gap-1.5">
+                          <Loader2
+                            className={`size-3.5 text-primary ${
+                              ["completed", "need_admin", "failed", "cancelled"].includes(museJob.status)
+                                ? "hidden"
+                                : "animate-spin"
+                            }`}
+                          />
+                          <span>Tiến trình tạo tài khoản Muse chính chủ</span>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            museJob.status === "completed"
+                              ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+                              : museJob.status === "cancelled"
+                              ? "bg-muted text-muted-foreground border border-border"
+                              : museJob.status === "need_admin" || museJob.status === "failed"
+                              ? "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                              : museJob.step === "waiting_otp"
+                              ? "bg-amber-500/15 text-amber-300 border border-amber-500/35"
+                              : "bg-sky-500/15 text-sky-300 border border-sky-500/30"
+                          }`}
+                        >
+                          {museJob.status === "completed"
+                            ? "Hoàn tất"
+                            : museJob.status === "cancelled"
+                            ? "Đã hủy"
+                            : museJob.status === "need_admin" || museJob.status === "failed"
+                            ? "Cần hỗ trợ"
+                            : museJob.step === "waiting_otp"
+                            ? `Chờ OTP · ${formatCountdown(otpSecondsLeft)}`
+                            : museJob.step === "otp_submitted" || museJob.step === "completing"
+                            ? "Đang hoàn tất"
+                            : "Đang xử lý"}
+                        </span>
+                      </div>
+
+                      {/* 4-step visual progress */}
+                      <div className="grid grid-cols-4 gap-1.5 text-[10px]">
+                        {[
+                          { key: "queued", label: "1. Nhận đơn" },
+                          { key: "opening_muse", label: "2. Khởi tạo" },
+                          { key: "waiting_otp", label: "3. Nhập OTP" },
+                          { key: "completed", label: "4. Hoàn tất" },
+                        ].map((s) => {
+                          const stepOrder = ["queued", "opening_muse", "waiting_otp", "otp_submitted", "completing", "completed"]
+                          const curIdx = stepOrder.indexOf(museJob.step)
+                          const targetIdx = stepOrder.indexOf(s.key)
+                          const isDone = museJob.status === "completed" || curIdx > targetIdx
+                          const isCurrent = !["completed", "need_admin", "failed", "cancelled"].includes(museJob.status) && curIdx === targetIdx
+                          return (
+                            <div
+                              key={s.key}
+                              className={`rounded-lg px-2 py-1.5 text-center font-semibold border ${
+                                isDone
+                                  ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                                  : isCurrent
+                                  ? "bg-primary/15 border-primary/40 text-primary"
+                                  : "bg-[#111B20] border-[#24353D] text-[#788891]"
+                              }`}
+                            >
+                              {s.label}
+                            </div>
+                          )
+                        })}
+                      </div>
+
+                      {/* OTP input when Worker reaches Muse OTP screen */}
+                      {museJob.step === "waiting_otp" && (
+                        <div className="p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 space-y-2.5">
+                          <p className="text-xs text-amber-100 leading-relaxed">
+                            Đã gửi mã OTP về Gmail của bạn (<strong className="text-white">{email}</strong>)! Vui lòng mở Gmail (kiểm tra cả mục Quảng cáo / Thư rác) và nhập <strong>mã OTP 6 số</strong> tại đây:
+                          </p>
+
+                          {(museJob.otpError || otpFeedback) && (
+                            <p
+                              className={`text-xs font-medium ${
+                                museJob.otpError ? "text-rose-400" : "text-emerald-300"
+                              }`}
+                            >
+                              {museJob.otpError || otpFeedback}
+                            </p>
+                          )}
+
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={otpInput}
+                              onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                              placeholder="Nhập 6 số OTP..."
+                              className="flex-1 h-10 px-3 rounded-lg bg-[#0B1216] border border-[#24353D] text-white font-mono text-base tracking-[0.3em] text-center focus:outline-none focus:border-primary"
+                            />
+                            <button
+                              type="button"
+                              disabled={otpSubmitting || otpInput.length !== 6}
+                              onClick={async () => {
+                                setOtpSubmitting(true)
+                                setOtpFeedback(null)
+                                try {
+                                  const res = await fetch(`/api/orders/${orderId}/otp`, {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ action: "submit", otp: otpInput }),
+                                  })
+                                  const data = await res.json()
+                                  if (!res.ok) {
+                                    toast({ title: "Lỗi gửi OTP", description: data.error || "Vui lòng thử lại.", variant: "destructive" })
+                                  } else {
+                                    setOtpFeedback(data.message || "Đã gửi OTP, đang hoàn tất...")
+                                    setOtpInput("")
+                                    setMuseJob((prev) =>
+                                      prev ? { ...prev, step: "otp_submitted", status: "otp_submitted", otpError: null } : prev
+                                    )
+                                  }
+                                } catch {
+                                  toast({ title: "Lỗi kết nối", description: "Không thể gửi OTP lúc này.", variant: "destructive" })
+                                } finally {
+                                  setOtpSubmitting(false)
+                                }
+                              }}
+                              className="h-10 px-4 rounded-lg bg-primary text-[#0c1517] font-bold text-xs hover:bg-primary/90 disabled:opacity-50 cursor-pointer shrink-0"
+                            >
+                              {otpSubmitting ? "Đang gửi..." : "Xác nhận OTP & Tạo tài khoản"}
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9BAAB2]">
+                            <span>
+                              Tự hủy sau <strong className="text-amber-300 font-mono">{formatCountdown(otpSecondsLeft)}</strong> nếu không nhập OTP.
+                            </span>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                disabled={otpResending || otpCancelling}
+                                onClick={async () => {
+                                  setOtpResending(true)
+                                  try {
+                                    const res = await fetch(`/api/orders/${orderId}/otp`, {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ action: "resend" }),
+                                    })
+                                    const data = await res.json()
+                                    if (res.ok) {
+                                      setOtpFeedback(data.message || "Đã yêu cầu gửi lại mã OTP mới.")
+                                    }
+                                  } finally {
+                                    setOtpResending(false)
+                                  }
+                                }}
+                                className="text-primary hover:underline font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {otpResending ? "Đang gửi lại..." : "Gửi lại mã OTP"}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={otpCancelling || otpSubmitting}
+                                onClick={async () => {
+                                  setOtpCancelling(true)
+                                  try {
+                                    const res = await fetch(`/api/orders/${orderId}/otp`, {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ action: "cancel" }),
+                                    })
+                                    const data = await res.json()
+                                    if (res.ok) {
+                                      setMuseJob((prev) =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              status: "cancelled",
+                                              step: "cancelled",
+                                              errorMessage: "Khách hàng đã hủy phiên nhập OTP.",
+                                            }
+                                          : prev
+                                      )
+                                      if (data.orderCancelled) {
+                                        setStatus("cancelled")
+                                      }
+                                    }
+                                  } finally {
+                                    setOtpCancelling(false)
+                                  }
+                                }}
+                                className="text-rose-400 hover:underline font-semibold cursor-pointer disabled:opacity-50"
+                              >
+                                {otpCancelling ? "Đang hủy..." : "Hủy & Quay lại"}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {museJob.step !== "waiting_otp" &&
+                        !["completed", "need_admin", "failed", "cancelled"].includes(museJob.status) && (
+                          <p className="text-xs text-[#9BAAB2]">
+                            {museJob.step === "queued"
+                              ? "Đơn hàng đã được tiếp nhận. Hệ thống đang chuẩn bị khởi tạo tài khoản..."
+                              : museJob.step === "opening_muse"
+                              ? "Đang tạo Muse trên Gmail của bạn..."
+                              : "Đã nhận mã OTP! Hệ thống đang hoàn tất kích hoạt tài khoản cho bạn..."}
+                          </p>
+                        )}
+
+                      {museJob.status === "cancelled" && (
+                        <div className="p-3 rounded-xl border border-border bg-[#111B20] text-xs text-[#9BAAB2] space-y-2">
+                          <p>{museJob.errorMessage || "Phiên tạo tài khoản đã hủy do hết 5 phút chờ OTP hoặc đã quay lại."}</p>
+                          <div className="flex flex-wrap gap-2">
+                            <Link
+                              href="/muse-vip"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#0c1517] font-bold text-xs"
+                            >
+                              Tạo đơn mới
+                            </Link>
+                            {totalCents > 0 && (
+                              <a
+                                href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, đơn #${orderCode} (${email}) hết giờ chờ OTP, nhờ hỗ trợ tạo lại.`)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border text-white font-semibold text-xs"
+                              >
+                                Nhắn Zalo Admin
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {(museJob.status === "need_admin" || museJob.status === "failed") && (
+                        <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-200 space-y-2">
+                          <p>⚠ Hệ thống đang xử lý chậm hoặc cần hỗ trợ thêm. Vui lòng nhắn Zalo Admin để hoàn tất ngay trong 1 phút.</p>
+                          <a
+                            href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, đơn #${orderCode} (${email}) tạo acc Muse cần hỗ trợ.`)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#0c1517] font-bold text-xs"
+                          >
+                            Nhắn Zalo Admin ngay
+                          </a>
+                        </div>
                       )}
                     </div>
                   ) : (

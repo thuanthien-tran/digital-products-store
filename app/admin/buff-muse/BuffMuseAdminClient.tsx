@@ -233,9 +233,10 @@ export function BuffMuseAdminClient({
         </div>
       </div>
 
-      {/* Section 1 & 3: Shared AccGiaRe API + Tạo Tài Khoản Muse Chính Chủ (/muse-vip) */}
+      {/* Section 1: AccGiaRe Affiliate API for Buff Token */}
       <MuseVipApiSection
         initialConfig={initialMuseVip}
+        mode="api_only"
         onConnectionChanged={(ok) => setAccgiareConnected(ok)}
       />
 

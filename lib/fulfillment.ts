@@ -1068,6 +1068,25 @@ export async function fulfillOrder(
         } else {
           totalDelivered += alreadyDelivered + localDelivered
         }
+      } else if (Boolean(order.note?.includes('[MUSE_SELF_REG]')) && remainingNeeded > 0) {
+        // Self-hosted Muse Registration Worker queue (does not ping AccGiaRe API)
+        try {
+          const { ensureMuseRegJobForOrder } = await import('./muse-reg-job')
+          const isBuff30B =
+            Boolean(item.variantName?.includes('30B')) ||
+            Boolean(item.variant?.sourceProduct?.externalId?.includes('30b'))
+          await ensureMuseRegJobForOrder({
+            orderId: order.id,
+            orderCode: order.code,
+            email: order.email,
+            packageKey: item.variant?.sourceProduct?.externalId || item.variantId,
+            hasBuff30B: isBuff30B,
+          })
+          totalDelivered += item.quantity
+        } catch (selfRegErr) {
+          console.error('[Fulfillment Self-Hosted Muse Reg Error]', selfRegErr)
+          totalDelivered += alreadyDelivered + localDelivered
+        }
       } else if (isAccgiare && remainingNeeded > 0) {
         // 7. AccGiaRe Affiliate API v1 live purchase / polling
         const accgiareVariantId = item.variant?.sourceProduct?.externalId || ''

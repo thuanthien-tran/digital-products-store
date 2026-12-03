@@ -349,6 +349,77 @@ export async function ensureDatabaseSchema(): Promise<void> {
           )
         } catch {}
 
+        // Ensure MuseRegJob & MuseWorkerStatus tables exist for self-hosted Muse registration worker
+        try {
+          await prisma.$executeRawUnsafe(`
+            CREATE TABLE IF NOT EXISTS "MuseRegJob" (
+              "id" TEXT NOT NULL PRIMARY KEY,
+              "orderId" TEXT NOT NULL UNIQUE,
+              "orderCode" TEXT NOT NULL,
+              "email" TEXT NOT NULL,
+              "packageKey" TEXT NOT NULL,
+              "hasBuff30B" BOOLEAN NOT NULL DEFAULT 0,
+              "status" TEXT NOT NULL DEFAULT 'queued',
+              "step" TEXT NOT NULL DEFAULT 'queued',
+              "otpCode" TEXT,
+              "otpError" TEXT,
+              "resendRequested" BOOLEAN NOT NULL DEFAULT 0,
+              "errorMessage" TEXT,
+              "workerLog" TEXT,
+              "claimedAt" DATETIME,
+              "completedAt" DATETIME,
+              "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+          `)
+          await prisma.$executeRawUnsafe(
+            `CREATE INDEX IF NOT EXISTS "MuseRegJob_status_createdAt_idx" ON "MuseRegJob"("status", "createdAt");`
+          )
+          try {
+            await prisma.$executeRawUnsafe(
+              `ALTER TABLE "MuseRegJob" ADD COLUMN "jobType" TEXT NOT NULL DEFAULT 'register';`
+            )
+          } catch {}
+          try {
+            await prisma.$executeRawUnsafe(
+              `ALTER TABLE "MuseRegJob" ADD COLUMN "inviteCode" TEXT;`
+            )
+          } catch {}
+          try {
+            await prisma.$executeRawUnsafe(
+              `ALTER TABLE "MuseRegJob" ADD COLUMN "inviteUses" TEXT;`
+            )
+          } catch {}
+          try {
+            await prisma.$executeRawUnsafe(
+              `ALTER TABLE "MuseRegJob" ADD COLUMN "accountState" TEXT;`
+            )
+          } catch {}
+          await prisma.$executeRawUnsafe(`
+            CREATE TABLE IF NOT EXISTS "MuseWorkerStatus" (
+              "id" TEXT NOT NULL PRIMARY KEY,
+              "workerName" TEXT,
+              "vpnCountry" TEXT,
+              "vpnIp" TEXT,
+              "lastHeartbeatAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+          `)
+          await prisma.$executeRawUnsafe(`
+            CREATE TABLE IF NOT EXISTS "MuseVpnConfig" (
+              "id" TEXT NOT NULL PRIMARY KEY,
+              "name" TEXT NOT NULL,
+              "configText" TEXT NOT NULL,
+              "endpoint" TEXT,
+              "isActive" BOOLEAN NOT NULL DEFAULT 1,
+              "status" TEXT NOT NULL DEFAULT 'ready',
+              "lastError" TEXT,
+              "lastUsedAt" DATETIME,
+              "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+          `)
+        } catch {}
+
         globalForPrisma.schemaEnsured = true
       } catch (err) {
         console.error('[AutoMigration] Failed to verify/migrate schema:', err)

@@ -37,6 +37,7 @@ interface BuffMuseClientProps {
   productName: string
   isProductOutOfStock: boolean
   variants: BuffMuseVariant[]
+  initialInviteCode?: string
 }
 
 const QUICK_PRESETS = [5, 10, 31] as const
@@ -53,6 +54,7 @@ export function BuffMuseClient({
   productName,
   isProductOutOfStock,
   variants,
+  initialInviteCode = "",
 }: BuffMuseClientProps) {
   const router = useRouter()
   const { toast } = useToast()
@@ -69,7 +71,7 @@ export function BuffMuseClient({
   const [selectedB, setSelectedB] = useState<number>(defaultPreset)
   const [customInput, setCustomInput] = useState<string>(String(defaultPreset))
 
-  const [inviteCode, setInviteCode] = useState("")
+  const [inviteCode, setInviteCode] = useState(initialInviteCode)
   const [inviteError, setInviteError] = useState<string | null>(null)
   const [consentAccepted, setConsentAccepted] = useState(true)
   const [guideOpen, setGuideOpen] = useState(false)
@@ -307,9 +309,13 @@ export function BuffMuseClient({
             <span>Quy trình xử lý tự động</span>
           </div>
 
-          <ol className="space-y-3.5 text-xs text-white/65 leading-relaxed">
-            <li className="flex gap-3">
-              <span className="size-6 rounded-full border border-white/15 bg-white/[0.04] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+          <ol className="relative space-y-3.5 text-xs text-white/65 leading-relaxed">
+            <div
+              aria-hidden="true"
+              className="absolute left-3 top-3 bottom-3 w-px bg-gradient-to-b from-primary/45 via-white/15 to-emerald-400/35"
+            />
+            <li className="relative flex gap-3">
+              <span className="relative z-10 size-6 rounded-full border border-primary/40 bg-[#0d1618] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
                 1
               </span>
               <div>
@@ -317,8 +323,8 @@ export function BuffMuseClient({
                 Lấy mã mời 6 ký tự trong mục <em>Invite Friends</em> của ứng dụng Muse AI.
               </div>
             </li>
-            <li className="flex gap-3">
-              <span className="size-6 rounded-full border border-white/15 bg-white/[0.04] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+            <li className="relative flex gap-3">
+              <span className="relative z-10 size-6 rounded-full border border-primary/40 bg-[#0d1618] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
                 2
               </span>
               <div>
@@ -326,8 +332,8 @@ export function BuffMuseClient({
                 Hệ thống tự động đối soát giao dịch 24/7 chỉ sau vài giây.
               </div>
             </li>
-            <li className="flex gap-3">
-              <span className="size-6 rounded-full border border-white/15 bg-white/[0.04] text-[11px] font-bold text-primary flex items-center justify-center shrink-0">
+            <li className="relative flex gap-3">
+              <span className="relative z-10 size-6 rounded-full border border-emerald-400/40 bg-[#0d1618] text-[11px] font-bold text-emerald-400 flex items-center justify-center shrink-0">
                 3
               </span>
               <div>
@@ -352,10 +358,10 @@ export function BuffMuseClient({
         </div>
       </aside>
 
-      {/* Right Column: Solid Matte Checkout Card */}
+      {/* Right Column: Elevated Matte Checkout Card */}
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-[#24353D] bg-[#111B20] p-4 sm:p-6 space-y-5 shadow-[0_18px_40px_-24px_rgba(0,0,0,0.85)]"
+        className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-[#24353D] border-t-2 border-t-[#EAB067]/85 bg-[#131F25] p-4 sm:p-6 space-y-5 shadow-2xl shadow-black/60"
       >
         <div
           aria-hidden="true"
@@ -450,8 +456,12 @@ export function BuffMuseClient({
               }`}
             />
             {inviteCode && (
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-muted-foreground">
-                {inviteCode.length}/20
+              <span
+                className={`absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono flex items-center gap-1 ${
+                  inviteCode.length >= 6 && !inviteError ? "text-emerald-400 font-semibold" : "text-muted-foreground"
+                }`}
+              >
+                {inviteCode.length >= 6 && !inviteError ? "✓ Hợp lệ" : `${inviteCode.length}/20`}
               </span>
             )}
           </div>
@@ -488,15 +498,10 @@ export function BuffMuseClient({
                     isSystemBlocked
                       ? "border-[#24353D]/50 bg-[#0A1014]/60 opacity-50 cursor-not-allowed"
                       : isSelected
-                      ? "border-[#EAB067] bg-[#18252B] shadow-[0_0_0_1px_rgba(234,176,103,0.35)] cursor-pointer"
+                      ? "border-[#EAB067] bg-[#EAB067]/[0.09] ring-1 ring-[#EAB067]/35 cursor-pointer"
                       : "border-[#24353D] bg-[#0A1014] hover:border-[#364E59] hover:bg-[#18252B]/70 cursor-pointer"
                   }`}
                 >
-                  {amountB === 10 && (
-                    <span className="absolute -top-2 right-2 px-2 py-0.5 rounded-md text-[9.5px] font-bold bg-[#EAB067] text-[#0E161B] shadow-sm">
-                      Phổ biến
-                    </span>
-                  )}
                   <div className="flex items-baseline justify-between gap-1 mb-1">
                     <span className="font-heading font-bold text-base text-white whitespace-nowrap">
                       {amountB}B
@@ -727,7 +732,7 @@ export function BuffMuseClient({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full h-12 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-[#0E161B] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-btn disabled:opacity-60 cursor-pointer"
+              className="group w-full h-12 rounded-xl bg-[#EAB067] hover:bg-[#F4C483] text-[#0E161B] font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer shadow-lg shadow-[#EAB067]/15"
             >
               {submitting ? (
                 <>
@@ -737,7 +742,7 @@ export function BuffMuseClient({
               ) : (
                 <>
                   <span>Buff {effectiveB}B · Thanh toán {formatPrice(finalPrice)}</span>
-                  <ArrowRight className="size-4" />
+                  <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
                 </>
               )}
             </button>

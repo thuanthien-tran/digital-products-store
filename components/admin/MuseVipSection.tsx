@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -14,7 +14,11 @@ import {
   Power,
   KeyRound,
   Wallet,
-  RefreshCw,
+  Shield,
+  Upload,
+  Trash2,
+  RotateCcw,
+  Plus,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -41,11 +45,13 @@ interface SyncedPkgPreview {
 interface MuseVipSectionProps {
   initialConfig: MuseVipAdminConfig
   onConnectionChanged?: (connected: boolean) => void
+  mode?: "all" | "api_only" | "reg_only"
 }
 
 export function MuseVipApiSection({
   initialConfig,
   onConnectionChanged,
+  mode = "all",
 }: MuseVipSectionProps) {
   const router = useRouter()
   const { toast } = useToast()
@@ -66,6 +72,116 @@ export function MuseVipApiSection({
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [testWallet, setTestWallet] = useState<WalletPreview | null>(null)
   const [syncedPreviews, setSyncedPreviews] = useState<SyncedPkgPreview[] | null>(null)
+
+  // VPN WireGuard Configs State
+  const [vpnConfigs, setVpnConfigs] = useState<
+    Array<{
+      id: string
+      name: string
+      endpoint: string | null
+      isActive: boolean
+      status: string
+      lastError: string | null
+      lastUsedAt: string | null
+    }>
+  >([])
+  const [vpnLoading, setVpnLoading] = useState(mode !== "api_only")
+  const [vpnSaving, setVpnSaving] = useState(false)
+  const [vpnNameInput, setVpnNameInput] = useState("")
+  const [vpnTextInput, setVpnTextInput] = useState("")
+  const [showPasteVpn, setShowPasteVpn] = useState(false)
+
+  useEffect(() => {
+    if (mode === "api_only") return
+    fetch("/api/admin/muse-vpn")
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.configs)) setVpnConfigs(d.configs)
+      })
+      .catch(() => {})
+      .finally(() => setVpnLoading(false))
+  }, [mode])
+
+  const handleUploadVpnFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || [])
+    e.target.value = ""
+    if (files.length === 0) return
+
+    setVpnSaving(true)
+    try {
+      const payloadConfigs = await Promise.all(
+        files.map(async (f) => ({
+          name: f.name,
+          configText: await f.text(),
+        }))
+      )
+      const res = await fetch("/api/admin/muse-vpn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ configs: payloadConfigs }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast({ title: "Lỗi tải file VPN", description: data.error || "File .conf không hợp lệ", variant: "destructive" })
+        return
+      }
+      setVpnConfigs(data.configs || [])
+      toast({
+        title: `Đã thêm ${data.createdCount || files.length} cấu hình VPN`,
+        description: "Worker sẽ tự động cập nhật ở lượt chạy kế tiếp.",
+      })
+    } finally {
+      setVpnSaving(false)
+    }
+  }
+
+  const handlePasteVpnSave = async () => {
+    if (!vpnTextInput.trim()) {
+      toast({ title: "Thiếu nội dung", description: "Vui lòng dán nội dung file .conf WireGuard.", variant: "destructive" })
+      return
+    }
+    setVpnSaving(true)
+    try {
+      const res = await fetch("/api/admin/muse-vpn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: vpnNameInput.trim(), configText: vpnTextInput }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast({ title: "Lỗi lưu cấu hình VPN", description: data.error || "Nội dung không hợp lệ", variant: "destructive" })
+        return
+      }
+      setVpnConfigs(data.configs || [])
+      setVpnNameInput("")
+      setVpnTextInput("")
+      setShowPasteVpn(false)
+      toast({ title: "Đã thêm cấu hình VPN mới", description: "Worker sẽ tự động sử dụng." })
+    } finally {
+      setVpnSaving(false)
+    }
+  }
+
+  const handlePatchVpn = async (id: string, patch: { isActive?: boolean; status?: "ready"; lastError?: null }) => {
+    const res = await fetch("/api/admin/muse-vpn", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, ...patch }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && Array.isArray(data.configs)) {
+      setVpnConfigs(data.configs)
+    }
+  }
+
+  const handleDeleteVpn = async (id: string) => {
+    const res = await fetch(`/api/admin/muse-vpn?id=${encodeURIComponent(id)}`, { method: "DELETE" })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && Array.isArray(data.configs)) {
+      setVpnConfigs(data.configs)
+      toast({ title: "Đã xóa cấu hình VPN" })
+    }
+  }
 
   const updatePackageField = (
     key: string,
@@ -134,6 +250,56 @@ export function MuseVipApiSection({
     }
   }
 
+  const handleToggleEnabled = async () => {
+    const nextEnabled = !isEnabled
+    setIsEnabled(nextEnabled)
+    setSaving(true)
+    setErrorMsg(null)
+    try {
+      const res = await fetch("/api/admin/muse-vip", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: productName.trim() || "Tạo Tài Khoản Muse AI Chính Chủ",
+          isEnabled: nextEnabled,
+          baseUrl: baseUrl.trim(),
+          apiKey: apiKeyInput.trim() || undefined,
+          packages: packages.map((p) => ({
+            key: p.key,
+            name: p.name.trim(),
+            priceCents: Number(p.priceCents),
+            compareAtPriceCents: p.compareAtPriceCents ? Number(p.compareAtPriceCents) : null,
+            wholesaleVnd: Number(p.wholesaleVnd),
+            maxQuantity: p.deliveryMode === "service" ? 1 : p.maxQuantity,
+            isActive: p.isActive,
+          })),
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setIsEnabled(!nextEnabled)
+        toast({ title: "Lỗi cập nhật trạng thái", description: data.error || "Không thể lưu", variant: "destructive" })
+        return
+      }
+      const cfg: MuseVipAdminConfig = data.config
+      setExistsInDb(cfg.existsInDb)
+      setIsEnabled(cfg.isEnabled)
+      setPackages(cfg.packages)
+      toast({
+        title: nextEnabled ? "Đã bật mở bán /muse-vip" : "Đã tạm tắt mở bán /muse-vip",
+        description: nextEnabled
+          ? "Khách hàng có thể đặt tạo tài khoản trên /muse-vip."
+          : "Đã tạm ngưng nhận đơn trên /muse-vip.",
+      })
+      router.refresh()
+    } catch {
+      setIsEnabled(!nextEnabled)
+      toast({ title: "Lỗi kết nối", description: "Không thể cập nhật trạng thái lúc này.", variant: "destructive" })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSave = async () => {
     setSaving(true)
     setErrorMsg(null)
@@ -177,8 +343,8 @@ export function MuseVipApiSection({
       onConnectionChanged?.(Boolean(cfg.connection.hasApiKey && cfg.connection.isEnabled))
 
       toast({
-        title: "Đã lưu API AccGiaRe & Gói Tài Khoản",
-        description: "Cả Buff Auto (/buff-muse) và Tạo TK Chính Chủ (/muse-vip) đã dùng cấu hình mới.",
+        title: "Đã lưu cấu hình Gói Tạo Tài Khoản",
+        description: "Trang Tạo Tài Khoản Muse Chính Chủ (/muse-vip) đã cập nhật cấu hình mới.",
       })
       router.refresh()
     } catch {
@@ -201,16 +367,17 @@ export function MuseVipApiSection({
         </div>
       )}
 
-      {/* Card 1: Shared AccGiaRe Affiliate API Connection */}
+      {/* Card 1: Shared AccGiaRe Affiliate API Connection (for Buff Token) */}
+      {mode !== "reg_only" && (
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
               <KeyRound className="size-4 text-primary" />
-              <span>1. Kết nối API AccGiaRe (Dùng chung cho Buff Auto &amp; Tạo TK)</span>
+              <span>Kết nối API AccGiaRe (Dùng cho Buff Token Auto)</span>
             </h2>
             <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">
-              Dán API Key 1 lần ở đây để chạy cả <strong>Auto-Buff Token</strong> và <strong>Tạo Tài Khoản Chính Chủ</strong>.
+              Dán API Key AccGiaRe để chạy <strong>Auto-Buff Token</strong> trên <code className="font-mono">/buff-muse</code>.
             </p>
           </div>
 
@@ -302,8 +469,11 @@ export function MuseVipApiSection({
           </div>
         )}
       </div>
+      )}
 
       {/* Card 2: Muse Chính Chủ Packages (/muse-vip) */}
+      {mode !== "api_only" && (
+      <>
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3.5">
           <div>
@@ -326,17 +496,6 @@ export function MuseVipApiSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={testing}
-              onClick={() => handleTestApi(true)}
-              className="gap-1.5 text-xs cursor-pointer"
-            >
-              <RefreshCw className="size-3.5" />
-              <span>Lấy giá gợi ý</span>
-            </Button>
             <Link
               href="/muse-vip"
               target="_blank"
@@ -347,8 +506,9 @@ export function MuseVipApiSection({
             </Link>
             <button
               type="button"
-              onClick={() => setIsEnabled((v) => !v)}
-              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              disabled={saving}
+              onClick={handleToggleEnabled}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
                 isEnabled
                   ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                   : "border-border bg-secondary text-muted-foreground"
@@ -374,9 +534,6 @@ export function MuseVipApiSection({
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
           {packages.map((pkg) => {
-            const profit = pkg.priceCents - pkg.wholesaleVnd
-            const remoteStatus = syncedPreviews?.find((s) => s.key === pkg.key)
-
             return (
               <div
                 key={pkg.key}
@@ -388,36 +545,12 @@ export function MuseVipApiSection({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-sky-500/10 text-sky-300 border-sky-500/30">
-                      Service OTP Gmail
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
+                      CapyGo Auto (VPN Canada)
                     </span>
-                    {remoteStatus && (
-                      <span
-                        className={`text-[11px] font-medium ${
-                          remoteStatus.found && remoteStatus.affiliateEnabled
-                            ? "text-emerald-400"
-                            : "text-destructive"
-                        }`}
-                      >
-                        {remoteStatus.found && remoteStatus.affiliateEnabled
-                          ? "• API nguồn OK"
-                          : "• Đang tắt"}
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex items-center gap-2.5 text-xs">
-                    <span className="text-muted-foreground">
-                      Sỉ: <strong className="text-foreground">{formatPrice(pkg.wholesaleVnd)}</strong>
-                    </span>
-                    <span
-                      className={`font-semibold ${
-                        profit > 0 ? "text-emerald-400" : profit === 0 ? "text-amber-300" : "text-destructive"
-                      }`}
-                    >
-                      Lời: {profit >= 0 ? "+" : ""}
-                      {formatPrice(profit)}
-                    </span>
                     <button
                       type="button"
                       onClick={() => updatePackageField(pkg.key, { isActive: !pkg.isActive })}
@@ -447,15 +580,15 @@ export function MuseVipApiSection({
                       Giá bán (VNĐ) *
                     </label>
                     <Input
-                      type="number"
-                      min={1000}
-                      step={1000}
-                      value={pkg.priceCents}
-                      onChange={(e) =>
+                      type="text"
+                      inputMode="numeric"
+                      value={String(pkg.priceCents)}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, "")
                         updatePackageField(pkg.key, {
-                          priceCents: Math.max(0, Number(e.target.value) || 0),
+                          priceCents: digits === "" ? 0 : Math.max(0, Number(digits)),
                         })
-                      }
+                      }}
                       className="h-9 text-xs font-bold text-primary tabular-nums"
                     />
                   </div>
@@ -493,10 +626,167 @@ export function MuseVipApiSection({
             className="gap-1.5 h-9 px-4 text-xs font-semibold bg-primary hover:bg-caramel-light text-primary-foreground cursor-pointer"
           >
             {saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
-            <span>Lưu API Key &amp; Gói Tạo Tài Khoản</span>
+            <span>Lưu Cấu Hình Gói Tạo Tài Khoản</span>
           </Button>
         </div>
       </div>
+
+      {/* Card 3: VPN WireGuard Canada Pool Manager */}
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3.5">
+          <div>
+            <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
+              <Shield className="size-4 text-emerald-400" />
+              <span>Quản lý VPN WireGuard Canada (Worker Reg Acc)</span>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-300 border-emerald-500/30">
+                {vpnConfigs.filter((c) => c.isActive).length} đang bật / {vpnConfigs.length} file
+              </span>
+            </h2>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Upload hoặc dán file <code className="font-mono">.conf</code> ProtonVPN Canada tại đây. Khi một IP quá tải hoặc lỗi, Worker tự động xoay sang config khác mà không cần khởi động lại.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-caramel-light text-xs font-semibold cursor-pointer">
+              {vpnSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+              <span>Tải lên file .conf</span>
+              <input
+                type="file"
+                accept=".conf"
+                multiple
+                onChange={handleUploadVpnFiles}
+                className="hidden"
+                disabled={vpnSaving}
+              />
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowPasteVpn((v) => !v)}
+              className="gap-1.5 h-8 text-xs cursor-pointer"
+            >
+              <Plus className="size-3.5" />
+              <span>Dán nội dung .conf</span>
+            </Button>
+          </div>
+        </div>
+
+        {showPasteVpn && (
+          <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] text-muted-foreground block">Tên gợi nhớ (VD: wg-CA-96.conf)</label>
+                <Input
+                  value={vpnNameInput}
+                  onChange={(e) => setVpnNameInput(e.target.value)}
+                  placeholder="wg-CA-96.conf"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted-foreground block">Nội dung file .conf WireGuard *</label>
+              <textarea
+                rows={5}
+                value={vpnTextInput}
+                onChange={(e) => setVpnTextInput(e.target.value)}
+                placeholder="[Interface]&#10;PrivateKey = ...&#10;[Peer]&#10;PublicKey = ...&#10;Endpoint = ..."
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setShowPasteVpn(false)} className="text-xs cursor-pointer">
+                Hủy
+              </Button>
+              <Button type="button" size="sm" disabled={vpnSaving} onClick={handlePasteVpnSave} className="text-xs cursor-pointer">
+                {vpnSaving ? "Đang lưu..." : "Lưu cấu hình VPN"}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {vpnLoading ? (
+          <div className="text-xs text-muted-foreground py-4 text-center">Đang tải danh sách VPN...</div>
+        ) : vpnConfigs.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
+            Chưa có cấu hình VPN nào trong hệ thống. Bấm <strong>Tải lên file .conf</strong> hoặc <strong>Dán nội dung .conf</strong> để thêm mới.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {vpnConfigs.map((cfg) => (
+              <div
+                key={cfg.id}
+                className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
+                  cfg.isActive
+                    ? "border-border bg-background/50"
+                    : "border-border/50 bg-background/20 opacity-65"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-xs text-foreground truncate">{cfg.name}</span>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                          cfg.status === "ready"
+                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
+                            : "bg-amber-500/10 text-amber-300 border-amber-500/30"
+                        }`}
+                      >
+                        {cfg.status === "ready" ? "Sẵn sàng" : "Quá tải / Lỗi"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                      Endpoint: {cfg.endpoint || "—"}
+                    </div>
+                    {cfg.lastError && (
+                      <div className="text-[10px] text-amber-300 mt-1 line-clamp-2">
+                        ⚠ {cfg.lastError}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {cfg.status !== "ready" && (
+                      <button
+                        type="button"
+                        onClick={() => handlePatchVpn(cfg.id, { status: "ready", lastError: null })}
+                        className="p-1.5 rounded-lg border border-border hover:bg-secondary text-amber-300 cursor-pointer"
+                        title="Reset trạng thái về Sẵn sàng"
+                      >
+                        <RotateCcw className="size-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handlePatchVpn(cfg.id, { isActive: !cfg.isActive })}
+                      className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                        cfg.isActive
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                          : "border-border bg-secondary text-muted-foreground"
+                      }`}
+                    >
+                      {cfg.isActive ? "Đang bật" : "Đã tắt"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteVpn(cfg.id)}
+                      className="p-1.5 rounded-lg border border-rose-500/30 text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                      title="Xóa cấu hình này"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      </>
+      )}
     </div>
   )
 }

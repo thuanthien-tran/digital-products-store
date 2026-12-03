@@ -12,6 +12,7 @@ import { verifyAdminToken } from "@/lib/auth"
 import { cancelIfExpired } from "@/lib/order-expiry"
 import { syncBuffFulfillmentsForOrder } from "@/lib/fulfillment"
 import { extractBuffDoneNote } from "@/lib/buff-stats"
+import { getMuseRegJobByOrderId } from "@/lib/muse-reg-job"
 
 export const dynamic = "force-dynamic"
 export const revalidate = 0
@@ -143,6 +144,18 @@ export default async function OrderPage({ params, searchParams }: Props) {
   })
 
   const isMuseVipService = Boolean(order.note?.includes("[MUSE_VIP]"))
+  const rawMuseJob = isMuseVipService ? await getMuseRegJobByOrderId(order.id) : null
+  const initialMuseJob = rawMuseJob
+    ? {
+        id: rawMuseJob.id,
+        status: rawMuseJob.status,
+        step: rawMuseJob.step,
+        otpError: rawMuseJob.otpError,
+        errorMessage: rawMuseJob.errorMessage,
+        hasBuff30B: rawMuseJob.hasBuff30B,
+        updatedAt: rawMuseJob.updatedAt,
+      }
+    : null
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -166,6 +179,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
           accountName={accountName}
           items={items}
           isMuseVipService={isMuseVipService}
+          initialMuseJob={initialMuseJob}
         />
       </main>
       <Footer initialSettings={settings} />

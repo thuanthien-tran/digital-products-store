@@ -4,6 +4,7 @@ import { verifyOrderAccess } from "@/lib/order-auth"
 import { cancelIfExpired, ORDER_EXPIRY_MS } from "@/lib/order-expiry"
 import { reconcileOrderPayment } from "@/lib/payment-reconcile"
 import { extractBuffDoneNote } from "@/lib/buff-stats"
+import { getMuseRegJobByOrderId } from "@/lib/muse-reg-job"
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -154,6 +155,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     const expiresAt = new Date(new Date(order.createdAt).getTime() + ORDER_EXPIRY_MS).toISOString()
+    const museJob = await getMuseRegJobByOrderId(order.id)
 
     const response = NextResponse.json({
       id: order.id,
@@ -165,6 +167,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       totalCents: order.totalCents,
       totalPaid,
       remainingCents,
+      museJob: museJob
+        ? {
+            id: museJob.id,
+            status: museJob.status,
+            step: museJob.step,
+            otpError: museJob.otpError,
+            errorMessage: museJob.errorMessage,
+            hasBuff30B: museJob.hasBuff30B,
+            updatedAt: museJob.updatedAt,
+          }
+        : null,
       items: currentItems.map((item) => {
         const serialContents = item.serials.map((s) => s.content)
         // INVARIANT: Reveal serials only if order is paid AND requester is verified owner or admin
