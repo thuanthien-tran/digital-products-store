@@ -12,18 +12,11 @@ const WORKER_SECRET = process.env.MUSE_WORKER_SECRET || ""
 const WORKER_NAME = process.env.WORKER_NAME || "muse-worker-ca"
 const HEADLESS = process.env.HEADLESS !== "false"
 
-const DEFAULT_TOOL_DIR = path.resolve(__dirname, "..", "..", "..", "Tool_Reg_Acc_Proxy")
+const DEFAULT_WIREPROXY_BIN = process.platform === "win32" ? "wireproxy.exe" : "wireproxy"
 const WIREPROXY_PATH =
-  process.env.WIREPROXY_PATH || path.join(DEFAULT_TOOL_DIR, "tools", "wireproxy.exe")
+  process.env.WIREPROXY_PATH || path.join(__dirname, "tools", DEFAULT_WIREPROXY_BIN)
 const VPN_CONF_DIRS = (
-  process.env.VPN_CONF_DIR
-    ? [process.env.VPN_CONF_DIR]
-    : [
-        path.join(DEFAULT_TOOL_DIR, "vpn"),
-        path.join(DEFAULT_TOOL_DIR, "vpn_thuanthien"),
-        path.join(DEFAULT_TOOL_DIR, "vpn_toanvo"),
-        path.join(DEFAULT_TOOL_DIR, "proton_wg_configs"),
-      ]
+  process.env.VPN_CONF_DIR ? [process.env.VPN_CONF_DIR] : [path.join(__dirname, "vpn_ca")]
 ).filter((dir) => fs.existsSync(dir))
 
 const RUNTIME_DIR = path.join(__dirname, ".runtime")

@@ -64,5 +64,6 @@ scripts/video-gen-*/
 # Worker dependencies, runtime temp files, VPN private configs & debug screenshots
 workers/**/node_modules/
 workers/**/.runtime/
+workers/**/tools/
 workers/**/*.conf
 workers/**/debug-*.png
