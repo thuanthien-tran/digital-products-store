@@ -216,7 +216,32 @@ export async function ensureMuseRegJobForOrder(input: {
 export async function claimNextMuseRegJob(): Promise<MuseRegJobRow | null> {
   await ensureDatabaseSchema()
   const nowIso = new Date().toISOString()
-  // Find oldest queued job
+  const staleQueuedCutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString()
+  const staleRunningCutoff = new Date(Date.now() - 12 * 60 * 1000).toISOString()
+
+  // Auto-expire abandoned queued jobs (>15m) and stuck running jobs (>12m) so they never block live customers
+  try {
+    await prisma.$executeRawUnsafe(
+      `UPDATE "MuseRegJob"
+       SET "status" = 'cancelled', "step" = 'cancelled',
+           "errorMessage" = 'Phiên chờ quá lâu (>15 phút) nên đã tự động hủy.',
+           "updatedAt" = ?
+       WHERE "status" = 'queued' AND "createdAt" < ?`,
+      nowIso,
+      staleQueuedCutoff
+    )
+    await prisma.$executeRawUnsafe(
+      `UPDATE "MuseRegJob"
+       SET "status" = 'cancelled', "step" = 'cancelled',
+           "errorMessage" = 'Phiên xử lý bị treo quá 12 phút nên đã tự động giải phóng.',
+           "updatedAt" = ?
+       WHERE "status" IN ('running', 'otp_submitted', 'completing') AND "updatedAt" < ?`,
+      nowIso,
+      staleRunningCutoff
+    )
+  } catch {}
+
+  // Find oldest active queued job
   const candidates = (await prisma.$queryRawUnsafe(
     `SELECT "id" FROM "MuseRegJob" WHERE "status" = 'queued' ORDER BY "createdAt" ASC LIMIT 1`
   )) as Array<{ id: string }>

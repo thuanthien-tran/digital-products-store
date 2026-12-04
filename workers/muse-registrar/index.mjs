@@ -22,6 +22,7 @@ const VPN_CONF_DIRS = (
 const RUNTIME_DIR = path.join(__dirname, ".runtime")
 const WIREPROXY_PORT = Number(process.env.WIREPROXY_PORT || 28901)
 const MAX_IP_RETRIES = Math.max(1, Number(process.env.MAX_IP_RETRIES || 10))
+const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.CONCURRENCY || 2)))
 const PROTON_PRIVATE_KEY = (process.env.PROTON_PRIVATE_KEY || "").trim()
 
 if (!WORKER_SECRET) {
@@ -34,6 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 async function apiFetch(apiPath, options = {}) {
   const res = await fetch(`${BASE_URL}${apiPath}`, {
     ...options,
+    signal: options.signal || AbortSignal.timeout(15000),
     headers: {
       "Content-Type": "application/json",
       "x-worker-secret": WORKER_SECRET,
@@ -139,18 +141,33 @@ function buildWireproxyRuntimeConfFromText(raw, bindPort, dstConfPath) {
   return true
 }
 
-let activeWireproxyProc = null
-let activeConfIndex = Math.floor(Math.random() * 100)
+const activeWireproxyProcs = new Set()
 let portOffset = 0
-const badConfs = new Set()
+const CONF_COOLDOWN_MS = 15 * 60 * 1000 // 15m cooldown before retrying overloaded VPN
+const badConfs = new Map() // configId -> expiresAt
 
-function stopWireproxy() {
-  if (activeWireproxyProc) {
-    try {
-      activeWireproxyProc.kill("SIGTERM")
-    } catch {}
-    activeWireproxyProc = null
+function isConfCoolingDown(configId) {
+  const exp = badConfs.get(configId)
+  if (!exp) return false
+  if (Date.now() >= exp) {
+    badConfs.delete(configId)
+    return false
   }
+  return true
+}
+
+function markConfCoolingDown(configId) {
+  if (!configId) return
+  badConfs.set(configId, Date.now() + CONF_COOLDOWN_MS)
+}
+
+function stopAllWireproxies() {
+  for (const proc of activeWireproxyProcs) {
+    try {
+      proc.kill("SIGTERM")
+    } catch {}
+  }
+  activeWireproxyProcs.clear()
 }
 
 async function fetchAvailableVpnPool() {
@@ -184,13 +201,12 @@ async function reportVpnConfigHealth(proxyInfo, status, lastError = null) {
 }
 
 async function startWireproxyForConfig(cfgEntry) {
-  stopWireproxy()
   if (!fs.existsSync(WIREPROXY_PATH)) {
     console.warn(`[WireProxy] Không tìm thấy ${WIREPROXY_PATH}, sẽ dùng mạng hiện tại của máy.`)
     return null
   }
 
-  const bindPort = WIREPROXY_PORT + (portOffset % 50)
+  const bindPort = WIREPROXY_PORT + (portOffset % 200)
   portOffset += 1
   const runtimeConf = path.join(RUNTIME_DIR, `wireproxy_${bindPort}.conf`)
   if (!buildWireproxyRuntimeConfFromText(cfgEntry.configText, bindPort, runtimeConf)) {
@@ -202,13 +218,23 @@ async function startWireproxyForConfig(cfgEntry) {
     stdio: "ignore",
     windowsHide: true,
   })
-  activeWireproxyProc = proc
+  activeWireproxyProcs.add(proc)
+  proc.once("exit", () => activeWireproxyProcs.delete(proc))
   await sleep(1800)
+
+  const stop = () => {
+    try {
+      proc.kill("SIGTERM")
+    } catch {}
+    activeWireproxyProcs.delete(proc)
+  }
+
   return {
     server: `http://127.0.0.1:${bindPort}`,
     confName: cfgEntry.name,
     configId: cfgEntry.id,
     fromAdmin: cfgEntry.fromAdmin,
+    stop,
   }
 }
 
@@ -805,12 +831,13 @@ async function processJob(job) {
   console.log(`[Job ${job.id}] Bắt đầu xử lý đơn #${job.orderCode} (${job.email})`)
 
   let activeSession = null
+  let currentProxy = null
 
   try {
     await reportJob(job.id, { status: "running", step: "opening_muse" })
 
     const vpnPool = await fetchAvailableVpnPool()
-    const eligiblePool = vpnPool.filter((c) => !badConfs.has(c.id))
+    const eligiblePool = vpnPool.filter((c) => !isConfCoolingDown(c.id))
     const activePool = eligiblePool.length > 0 ? eligiblePool : vpnPool
     if (eligiblePool.length === 0) badConfs.clear()
 
@@ -822,7 +849,9 @@ async function processJob(job) {
     // Outer IP-rotation loop: keeps switching IP if an IP hits Waitlist, Cloudflare, or Verification/Card prompt
     for (let attempt = 1; attempt <= maxAttempts && !completed && !cancelled; attempt++) {
       const cfgEntry = activePool.length > 0 ? activePool[(attempt - 1) % activePool.length] : null
-      const proxyInfo = cfgEntry ? await startWireproxyForConfig(cfgEntry) : null
+      currentProxy?.stop()
+      currentProxy = cfgEntry ? await startWireproxyForConfig(cfgEntry) : null
+      const proxyInfo = currentProxy
       const confLabel = proxyInfo ? proxyInfo.confName : "direct"
       console.log(`[Job ${job.id}] [IP ${attempt}/${maxAttempts}] Đang thử mở Muse.ai qua ${confLabel}...`)
 
@@ -831,12 +860,13 @@ async function processJob(job) {
         lastErrorReason = res.reason
         console.warn(`[Job ${job.id}] ⚠ ${confLabel} thất bại (${res.reason}) -> tự động đổi sang IP khác...`)
         if (proxyInfo?.configId) {
-          badConfs.add(proxyInfo.configId)
+          markConfCoolingDown(proxyInfo.configId)
           await reportVpnConfigHealth(proxyInfo, "overloaded", res.reason)
         }
         await res.context.close().catch(() => {})
         await res.browser.close().catch(() => {})
-        stopWireproxy()
+        currentProxy?.stop()
+        currentProxy = null
         continue
       }
 
@@ -947,7 +977,7 @@ async function processJob(job) {
               lastErrorReason = verifyReason
               console.warn(`[Job ${job.id}] ⚠ ${confLabel} gặp "${verifyReason}" -> tự động chuyển sang IP khác để đăng nhập thẳng...`)
               if (proxyInfo?.configId) {
-                badConfs.add(proxyInfo.configId)
+                markConfCoolingDown(proxyInfo.configId)
                 await reportVpnConfigHealth(proxyInfo, "overloaded", verifyReason)
               }
               rotateDueToVerification = true
@@ -1114,7 +1144,7 @@ async function processJob(job) {
             lastErrorReason = `Không hoàn tất được bước sau OTP (${curUrl}): ${snippet}`
             console.warn(`[Job ${job.id}] ⚠ ${confLabel} bị kẹt sau OTP -> đổi sang IP khác...`)
             if (proxyInfo?.configId) {
-              badConfs.add(proxyInfo.configId)
+              markConfCoolingDown(proxyInfo.configId)
               await reportVpnConfigHealth(proxyInfo, "overloaded", lastErrorReason)
             }
             rotateDueToVerification = true
@@ -1135,7 +1165,8 @@ async function processJob(job) {
       await activeSession.context.close().catch(() => {})
       await activeSession.browser.close().catch(() => {})
       activeSession = null
-      stopWireproxy()
+      currentProxy?.stop()
+      currentProxy = null
     }
 
     if (!completed && !cancelled) {
@@ -1150,22 +1181,54 @@ async function processJob(job) {
       await activeSession.context.close().catch(() => {})
       await activeSession.browser.close().catch(() => {})
     }
-    stopWireproxy()
+    currentProxy?.stop()
+    currentProxy = null
   }
 }
 
 async function main() {
-  const confs = listCanadaWireguardConfs()
-  console.log(`[CapyGo Muse Worker] Khởi động (${WORKER_NAME}) -> ${BASE_URL}`)
-  console.log(`[WireProxy] Tìm thấy ${confs.length} file cấu hình Proton Canada (.conf)`)
+  const localConfs = listCanadaWireguardConfs()
+  console.log(`[CapyGo Muse Worker] Khởi động (${WORKER_NAME}) -> ${BASE_URL} | Song song: ${CONCURRENCY} luồng`)
+  const initialPool = await fetchAvailableVpnPool().catch(() => [])
+  const adminCount = initialPool.filter((c) => c.fromAdmin).length
+  console.log(`[WireProxy] Sẵn sàng: ${adminCount} config từ Admin + ${localConfs.length} file cục bộ (.conf)`)
+
+  let cachedVpn = { country: null, ip: null, fetchedAt: 0 }
+  const slotLastAlive = Array.from({ length: CONCURRENCY }, () => Date.now())
+  const slotJobStartedAt = Array.from({ length: CONCURRENCY }, () => null)
+  const MAX_JOB_MS = 8 * 60 * 1000 // 8-minute hard watchdog per slot
+  const MAX_IDLE_STALL_MS = 2 * 60 * 1000 // 2-minute idle loop stall watchdog
+
+  const getCachedVpn = async () => {
+    if (Date.now() - cachedVpn.fetchedAt < 10 * 60 * 1000) {
+      return cachedVpn
+    }
+    const vpn = await checkVpnLocation().catch(() => ({ country: null, ip: null }))
+    cachedVpn = { ...vpn, fetchedAt: Date.now() }
+    return cachedVpn
+  }
 
   const sendHeartbeat = async () => {
-    const vpn = await checkVpnLocation()
+    const now = Date.now()
+    for (let i = 0; i < CONCURRENCY; i++) {
+      if (slotJobStartedAt[i] && now - slotJobStartedAt[i] > MAX_JOB_MS) {
+        console.error(`[Watchdog] Luồng #${i + 1} vượt quá 8 phút bị treo -> tự thoát để PM2 khởi động lại!`)
+        stopAllWireproxies()
+        process.exit(1)
+      }
+      if (!slotJobStartedAt[i] && now - slotLastAlive[i] > MAX_IDLE_STALL_MS) {
+        console.error(`[Watchdog] Luồng #${i + 1} bị treo quá 2 phút -> tự thoát để PM2 khởi động lại!`)
+        stopAllWireproxies()
+        process.exit(1)
+      }
+    }
+
+    const vpn = await getCachedVpn()
     await apiFetch("/api/worker/muse/heartbeat", {
       method: "POST",
       body: JSON.stringify({
         workerName: WORKER_NAME,
-        vpnCountry: confs.length > 0 ? "CA (WireProxy)" : vpn.country,
+        vpnCountry: adminCount > 0 || localConfs.length > 0 ? "CA (WireProxy)" : vpn.country,
         vpnIp: vpn.ip,
       }),
     }).catch((err) => console.warn("[Heartbeat Error]", err.message))
@@ -1174,28 +1237,47 @@ async function main() {
   await sendHeartbeat()
   setInterval(sendHeartbeat, 25000)
 
-  while (true) {
-    try {
-      const { job } = await apiFetch("/api/worker/muse/next", { method: "POST" })
-      if (job) {
-        await processJob(job)
-      } else {
-        await sleep(3000)
+  const runSlot = async (slotIdx) => {
+    // Stagger slot startup slightly so parallel slots don't hit /next at the exact same millisecond
+    if (slotIdx > 0) await sleep(slotIdx * 800)
+    while (true) {
+      slotLastAlive[slotIdx] = Date.now()
+      try {
+        const { job } = await apiFetch("/api/worker/muse/next", { method: "POST" })
+        slotLastAlive[slotIdx] = Date.now()
+        if (job) {
+          slotJobStartedAt[slotIdx] = Date.now()
+          try {
+            await processJob(job)
+          } finally {
+            slotJobStartedAt[slotIdx] = null
+            slotLastAlive[slotIdx] = Date.now()
+          }
+        } else {
+          await sleep(3000)
+        }
+      } catch (err) {
+        console.error(`[Worker Slot #${slotIdx + 1} Error]`, err.message)
+        await sleep(5000)
       }
-    } catch (err) {
-      console.error("[Worker Loop Error]", err.message)
-      await sleep(5000)
     }
   }
+
+  await Promise.all(Array.from({ length: CONCURRENCY }, (_, idx) => runSlot(idx)))
 }
 
 process.on("SIGINT", () => {
-  stopWireproxy()
+  stopAllWireproxies()
+  process.exit(0)
+})
+
+process.on("SIGTERM", () => {
+  stopAllWireproxies()
   process.exit(0)
 })
 
 main().catch((err) => {
-  stopWireproxy()
+  stopAllWireproxies()
   console.error("[Fatal Worker Error]", err)
   process.exit(1)
 })
