@@ -385,3 +385,123 @@ export async function listRecentMuseInviteLookups(limit = 10): Promise<MuseRegJo
     return []
   }
 }
+
+export type MuseMetaLinkedAction = "warn_stop" | "create_new" | "continue"
+
+export interface MuseRegPolicy {
+  metaLinkedWarningEnabled: boolean
+  metaLinkedThreshold: number
+  metaLinkedAction: MuseMetaLinkedAction
+  metaLinkedWarningText: string
+  blockDisposableEmail: boolean
+}
+
+export const DEFAULT_MUSE_REG_POLICY: MuseRegPolicy = {
+  metaLinkedWarningEnabled: true,
+  metaLinkedThreshold: 1,
+  metaLinkedAction: "warn_stop",
+  metaLinkedWarningText:
+    "Phát hiện Gmail này đang liên kết với {count} tài khoản Meta (Facebook/Instagram/Threads...). Vui lòng dùng Gmail trắng thông tin chưa liên kết để tránh rủi ro bị khóa tài khoản!",
+  blockDisposableEmail: true,
+}
+
+let policyTableEnsured = false
+
+async function ensureMuseRegPolicyTable(): Promise<void> {
+  if (policyTableEnsured) return
+  await ensureDatabaseSchema()
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "MuseRegPolicy" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "metaLinkedWarningEnabled" INTEGER NOT NULL DEFAULT 1,
+      "metaLinkedThreshold" INTEGER NOT NULL DEFAULT 1,
+      "metaLinkedAction" TEXT NOT NULL DEFAULT 'warn_stop',
+      "metaLinkedWarningText" TEXT NOT NULL,
+      "blockDisposableEmail" INTEGER NOT NULL DEFAULT 1,
+      "updatedAt" TEXT NOT NULL
+    )
+  `)
+  policyTableEnsured = true
+}
+
+export async function getMuseRegPolicy(): Promise<MuseRegPolicy> {
+  try {
+    await ensureMuseRegPolicyTable()
+    const rows = (await prisma.$queryRawUnsafe(
+      `SELECT * FROM "MuseRegPolicy" WHERE "id" = 'default' LIMIT 1`
+    )) as Array<Record<string, unknown>>
+    const r = rows[0]
+    if (!r) return { ...DEFAULT_MUSE_REG_POLICY }
+    const actionRaw = String(r.metaLinkedAction || "warn_stop")
+    const metaLinkedAction: MuseMetaLinkedAction =
+      actionRaw === "create_new" || actionRaw === "continue" ? actionRaw : "warn_stop"
+    const thresholdNum = Number(r.metaLinkedThreshold)
+    return {
+      metaLinkedWarningEnabled: r.metaLinkedWarningEnabled !== 0 && r.metaLinkedWarningEnabled !== false,
+      metaLinkedThreshold:
+        Number.isFinite(thresholdNum) && thresholdNum >= 1 ? Math.min(20, Math.floor(thresholdNum)) : 1,
+      metaLinkedAction,
+      metaLinkedWarningText:
+        typeof r.metaLinkedWarningText === "string" && r.metaLinkedWarningText.trim()
+          ? r.metaLinkedWarningText.trim()
+          : DEFAULT_MUSE_REG_POLICY.metaLinkedWarningText,
+      blockDisposableEmail: r.blockDisposableEmail !== 0 && r.blockDisposableEmail !== false,
+    }
+  } catch {
+    return { ...DEFAULT_MUSE_REG_POLICY }
+  }
+}
+
+export async function saveMuseRegPolicy(input: Partial<MuseRegPolicy>): Promise<MuseRegPolicy> {
+  await ensureMuseRegPolicyTable()
+  const current = await getMuseRegPolicy()
+  const nextAction: MuseMetaLinkedAction =
+    input.metaLinkedAction === "create_new" ||
+    input.metaLinkedAction === "continue" ||
+    input.metaLinkedAction === "warn_stop"
+      ? input.metaLinkedAction
+      : current.metaLinkedAction
+  const thresholdRaw = Number(input.metaLinkedThreshold)
+  const next: MuseRegPolicy = {
+    metaLinkedWarningEnabled:
+      typeof input.metaLinkedWarningEnabled === "boolean"
+        ? input.metaLinkedWarningEnabled
+        : current.metaLinkedWarningEnabled,
+    metaLinkedThreshold:
+      Number.isFinite(thresholdRaw) && thresholdRaw >= 1
+        ? Math.min(20, Math.floor(thresholdRaw))
+        : current.metaLinkedThreshold,
+    metaLinkedAction: nextAction,
+    metaLinkedWarningText:
+      typeof input.metaLinkedWarningText === "string" && input.metaLinkedWarningText.trim()
+        ? input.metaLinkedWarningText.trim().slice(0, 600)
+        : current.metaLinkedWarningText,
+    blockDisposableEmail:
+      typeof input.blockDisposableEmail === "boolean"
+        ? input.blockDisposableEmail
+        : current.blockDisposableEmail,
+  }
+
+  const nowIso = new Date().toISOString()
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO "MuseRegPolicy" (
+       "id", "metaLinkedWarningEnabled", "metaLinkedThreshold",
+       "metaLinkedAction", "metaLinkedWarningText", "blockDisposableEmail", "updatedAt"
+     ) VALUES ('default', ?, ?, ?, ?, ?, ?)
+     ON CONFLICT("id") DO UPDATE SET
+       "metaLinkedWarningEnabled" = excluded."metaLinkedWarningEnabled",
+       "metaLinkedThreshold" = excluded."metaLinkedThreshold",
+       "metaLinkedAction" = excluded."metaLinkedAction",
+       "metaLinkedWarningText" = excluded."metaLinkedWarningText",
+       "blockDisposableEmail" = excluded."blockDisposableEmail",
+       "updatedAt" = excluded."updatedAt"`,
+    next.metaLinkedWarningEnabled ? 1 : 0,
+    next.metaLinkedThreshold,
+    next.metaLinkedAction,
+    next.metaLinkedWarningText,
+    next.blockDisposableEmail ? 1 : 0,
+    nowIso
+  )
+
+  return next
+}

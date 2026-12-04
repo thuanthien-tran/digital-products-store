@@ -130,7 +130,11 @@ export async function POST(req: Request) {
     })
 
     // Buff Token Muse AI & Fixed Package validation
-    const hasBuff = variants.some((v) => v.product.fulfillmentType === "buff" || v.tokenAmountB != null)
+    const hasBuff = variants.some(
+      (v) =>
+        v.product.fulfillmentType === "buff" ||
+        (v.product.fulfillmentType !== "serials" && v.tokenAmountB != null)
+    )
     if (!hasBuff && !rawEmailProvided) {
       return NextResponse.json(
         { error: "Vui lòng nhập địa chỉ email của bạn" },
@@ -239,8 +243,9 @@ export async function POST(req: Request) {
       }
       const isBuffVariant =
         variant.product.fulfillmentType === "buff" ||
-        variant.tokenAmountB != null ||
-        /buff/i.test(`${variant.product.name} ${variant.name}`)
+        (variant.product.fulfillmentType !== "serials" &&
+          (variant.tokenAmountB != null ||
+            /buff/i.test(`${variant.product.name} ${variant.name}`)))
 
       const effectiveMaxQty = isBuffVariant ? Math.max(variant.maxQuantity || 5, 5) : variant.maxQuantity
       if (effectiveMaxQty && totalQty > effectiveMaxQty) {
@@ -413,8 +418,9 @@ export async function POST(req: Request) {
 
       const isBuffVariant =
         variant.product.fulfillmentType === "buff" ||
-        variant.tokenAmountB != null ||
-        /buff/i.test(`${variant.product.name} ${variant.name}`)
+        (variant.product.fulfillmentType !== "serials" &&
+          (variant.tokenAmountB != null ||
+            /buff/i.test(`${variant.product.name} ${variant.name}`)))
 
       let unitPriceCents = variant.priceCents
       let resolvedVariantId = variant.id
@@ -430,8 +436,8 @@ export async function POST(req: Request) {
         ? accgiareConn?.connectionName || "AccGiaRe Auto-Buff"
         : variant.connection?.name || null
 
-      let tokenAmountB = variant.tokenAmountB
-      if (tokenAmountB == null && variant.name) {
+      let tokenAmountB: number | null = isBuffVariant ? variant.tokenAmountB : null
+      if (isBuffVariant && tokenAmountB == null && variant.name) {
         const bMatch = variant.name.match(/(\d+)\s*b\b/i)
         if (bMatch) {
           tokenAmountB = parseInt(bMatch[1], 10)

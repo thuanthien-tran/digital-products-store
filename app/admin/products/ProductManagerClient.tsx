@@ -1867,7 +1867,29 @@ export function ProductManagerClient({ groups }: Props) {
 
                   {/* 2B. Delivery, Fulfillment & Stock Override (Tab: Giao hàng) */}
                   <div className={editModalTab === "delivery" ? "p-3.5 rounded-xl border border-border bg-secondary/20 grid grid-cols-1 sm:grid-cols-12 gap-3" : "hidden"}>
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-6">
+                      <label className="block text-muted-foreground font-medium mb-1" title="Hiển thị nút Mua ngay hay Liên hệ trên website">
+                        Hình thức bán &amp; Giao hàng *
+                      </label>
+                      <select
+                        value={editForm.deliveryType}
+                        onChange={(e) => {
+                          const dType = e.target.value
+                          setEditForm({
+                            ...editForm,
+                            deliveryType: dType,
+                            fulfillmentType: dType === "serials" ? "serials" : editForm.fulfillmentType,
+                          })
+                        }}
+                        className="w-full p-2.5 rounded-lg border border-border bg-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary font-semibold"
+                      >
+                        <option value="serials">Kho tài khoản / Key (Tự động phát)</option>
+                        <option value="service">Dịch vụ / Nạp hộ (Thanh toán web)</option>
+                        <option value="contact">Liên hệ Zalo đặt mua</option>
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-6">
                       <label className="block text-muted-foreground font-medium mb-1" title="Kênh xử lý đơn hàng">
                         Kênh xử lý đơn *
                       </label>
@@ -1878,20 +1900,20 @@ export function ProductManagerClient({ groups }: Props) {
                           setEditForm({
                             ...editForm,
                             fulfillmentType: fType,
-                            deliveryType: fType === "buff" ? "service" : editForm.deliveryType,
+                            deliveryType: fType === "buff" ? "service" : fType === "serials" ? "serials" : editForm.deliveryType,
                             quantityMode: fType === "buff" ? "flexible" : editForm.quantityMode,
                             requiresInviteCode: fType === "buff" ? true : editForm.requiresInviteCode,
                           })
                         }}
                         className="w-full p-2.5 rounded-lg border border-border bg-background text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary font-semibold"
                       >
-                        <option value="serials">Kho mã Key (Tự động)</option>
+                        <option value="serials">Kho mã Key / Tài khoản (Tự động)</option>
                         <option value="buff">🚀 Buff Token Muse AI (API ShopTool)</option>
                         <option value="service">Dịch vụ thủ công</option>
                       </select>
                     </div>
 
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-6">
                       <label className="block text-muted-foreground font-medium mb-1">
                         Quy cách số lượng
                       </label>
@@ -1905,7 +1927,7 @@ export function ProductManagerClient({ groups }: Props) {
                       </select>
                     </div>
 
-                    <div className="sm:col-span-4">
+                    <div className="sm:col-span-6">
                       <label className="block text-muted-foreground font-medium mb-1" title="Trạng thái hàng hiển thị cho khách">
                         Trạng thái kho *
                       </label>
@@ -2345,7 +2367,7 @@ export function ProductManagerClient({ groups }: Props) {
                         images={editForm.imageUrl.trim() ? [editForm.imageUrl.trim()] : []}
                         groupId={editForm.groupId}
                         groupName={selectedGroup?.name || "Chưa phân loại"}
-                        deliveryType={editingProduct.deliveryType}
+                        deliveryType={editForm.deliveryType}
                         highlights={previewHighlights}
                         warrantyTerms={editForm.warranty}
                         noticeNotes={editForm.notes}

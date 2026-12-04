@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
 import {
+  AlertTriangle,
   Check,
   Copy,
   KeyRound,
@@ -35,6 +36,7 @@ interface InviteLookupJob {
   step: string | null
   otpError: string | null
   errorMessage: string | null
+  workerLog?: string | null
   inviteCode: string | null
   inviteUses: string | null
   accountState: "created" | "existing" | null
@@ -117,6 +119,23 @@ export function MuseInviteLookupCard() {
   const [loadingCancel, setLoadingCancel] = useState(false)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [countdownSec, setCountdownSec] = useState(300)
+  const [dismissedAlertJobId, setDismissedAlertJobId] = useState<string | null>(null)
+
+  const isWarningPopupJob =
+    Boolean(activeJob) &&
+    activeJob?.status === "failed" &&
+    (activeJob?.step === "meta_linked_warning" ||
+      activeJob?.step === "invalid_email" ||
+      activeJob?.step === "account_creation_blocked" ||
+      activeJob?.step === "otp_locked" ||
+      activeJob?.step === "access_limited")
+  const showWarningPopup = Boolean(isWarningPopupJob && activeJob && dismissedAlertJobId !== activeJob.id)
+
+  const parsedMetaCount = (() => {
+    if (!activeJob?.workerLog) return null
+    const m = activeJob.workerLog.match(/^META_LINKED_WARNING\|(\d+)\|/)
+    return m ? parseInt(m[1], 10) : null
+  })()
 
   const fetchRecentJobs = useCallback(async () => {
     try {
@@ -458,8 +477,15 @@ export function MuseInviteLookupCard() {
           </div>
 
           {activeJob.step && (
-            <div className="text-xs text-muted-foreground">
-              Tiến trình: <span className="text-foreground">{activeJob.step}</span>
+            <div className="space-y-1">
+              <div className="text-xs text-muted-foreground">
+                Tiến trình: <span className="text-foreground font-mono">{activeJob.step}</span>
+              </div>
+              {activeJob.workerLog && !activeJob.workerLog.startsWith("META_LINKED_WARNING|") && (
+                <div className="text-xs text-sky-300/90 bg-sky-500/10 border border-sky-500/20 rounded-md px-2.5 py-1.5 break-words">
+                  {activeJob.workerLog}
+                </div>
+              )}
             </div>
           )}
 
@@ -716,6 +742,77 @@ export function MuseInviteLookupCard() {
           </div>
         )}
       </div>
+
+      {/* Popup cảnh báo hệ thống (Email không hợp lệ / Gmail liên kết nhiều tài khoản Meta) */}
+      {showWarningPopup && activeJob && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[#121D22] p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base font-bold text-amber-200">
+                    {activeJob.step === "meta_linked_warning"
+                      ? "Cảnh báo Gmail liên kết Meta"
+                      : activeJob.step === "account_creation_blocked"
+                      ? "Meta từ chối tạo tài khoản mới"
+                      : activeJob.step === "otp_locked"
+                      ? "Tạm khóa xác thực OTP"
+                      : activeJob.step === "access_limited"
+                      ? "Giới hạn quyền truy cập Muse"
+                      : "Email không hợp lệ trên Muse.ai"}
+                  </h3>
+                  {parsedMetaCount !== null && (
+                    <span className="inline-flex items-center rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                      {parsedMetaCount} profile liên kết
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-mono text-muted-foreground mt-0.5 truncate">
+                  {activeJob.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDismissedAlertJobId(activeJob.id)}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Đóng cảnh báo"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-3.5 text-sm text-amber-100 leading-relaxed">
+              {activeJob.errorMessage ||
+                "Dùng Gmail trắng thông tin chưa liên kết Meta để tránh rủi ro bị khóa tài khoản."}
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDismissedAlertJobId(activeJob.id)}
+              >
+                Đóng
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setDismissedAlertJobId(activeJob.id)
+                  setEmail("")
+                }}
+                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold"
+              >
+                Đổi Gmail trắng khác
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }

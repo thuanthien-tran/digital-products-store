@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { CheckCircle2, Copy, Check, AlertCircle, AlertTriangle, Loader2, Clock, ArrowLeft, RefreshCw, Zap, MessageCircle } from "lucide-react"
+import { CheckCircle2, Copy, Check, AlertCircle, AlertTriangle, Loader2, Clock, ArrowLeft, RefreshCw, Zap, MessageCircle, Download } from "lucide-react"
 import { formatPrice } from "@/lib/utils"
 import { generateVietQRUrl, isTimoBankCode } from "@/lib/vietqr"
 import { useToast } from "@/hooks/use-toast"
@@ -495,9 +495,51 @@ export function OrderStatus({
                     </div>
                   ) : serialList.length > 0 ? (
                     <div className="space-y-2">
-                      <label className="text-[11px] font-semibold text-[#9BAAB2] uppercase tracking-wider block">
-                        Thông tin tài khoản bàn giao ({serialList.length} mục)
-                      </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-[11px] font-semibold text-[#9BAAB2] uppercase tracking-wider block">
+                          Thông tin tài khoản bàn giao ({serialList.length} mục)
+                        </label>
+                        {serialList.length > 1 && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => copyText(serialList.join("\n"), `serial-all-${idx}`)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#24353D] bg-[#18252B] hover:border-[#EAB067]/50 text-[11px] font-semibold text-[#F3F6F8] transition-colors cursor-pointer"
+                            >
+                              {copiedKey === `serial-all-${idx}` ? (
+                                <Check className="size-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="size-3 text-[#EAB067]" />
+                              )}
+                              <span>
+                                {copiedKey === `serial-all-${idx}`
+                                  ? "Đã copy tất cả"
+                                  : `Copy tất cả (${serialList.length})`}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const blob = new Blob([serialList.join("\n") + "\n"], {
+                                  type: "text/plain;charset=utf-8",
+                                })
+                                const url = URL.createObjectURL(blob)
+                                const a = document.createElement("a")
+                                a.href = url
+                                a.download = `CAPYGO-${orderCode}-${serialList.length}acc.txt`
+                                document.body.appendChild(a)
+                                a.click()
+                                document.body.removeChild(a)
+                                URL.revokeObjectURL(url)
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#24353D] bg-[#18252B] hover:border-[#EAB067]/50 text-[11px] font-semibold text-[#F3F6F8] transition-colors cursor-pointer"
+                            >
+                              <Download className="size-3 text-[#EAB067]" />
+                              <span>Tải .txt</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                       <div className="space-y-1.5">
                         {serialList.map((serialContent, sIdx) => (
                           <div
@@ -764,16 +806,52 @@ export function OrderStatus({
                       )}
 
                       {(museJob.status === "need_admin" || museJob.status === "failed") && (
-                        <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-200 space-y-2">
-                          <p>⚠ Hệ thống đang xử lý chậm hoặc cần hỗ trợ thêm. Vui lòng nhắn Zalo Admin để hoàn tất ngay trong 1 phút.</p>
-                          <a
-                            href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(`Chào shop CapyGo, đơn #${orderCode} (${email}) tạo acc Muse cần hỗ trợ.`)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#0c1517] font-bold text-xs"
-                          >
-                            Nhắn Zalo Admin ngay
-                          </a>
+                        <div
+                          className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
+                            museJob.step === "meta_linked_warning" ||
+                            museJob.step === "account_creation_blocked"
+                              ? "border-amber-500/40 bg-amber-500/10 text-amber-100"
+                              : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                          }`}
+                        >
+                          <div className="font-bold text-sm flex items-center gap-2">
+                            <AlertCircle className="size-4 shrink-0" />
+                            <span>
+                              {museJob.step === "meta_linked_warning"
+                                ? "Cảnh báo: Gmail đang liên kết nhiều tài khoản Meta"
+                                : museJob.step === "account_creation_blocked"
+                                ? "Meta từ chối tạo tài khoản mới cho email này"
+                                : museJob.step === "otp_locked"
+                                ? "Tạm khóa xác thực do nhập sai OTP nhiều lần"
+                                : museJob.step === "access_limited"
+                                ? "Tài khoản / IP bị giới hạn quyền truy cập Muse"
+                                : museJob.step === "invalid_email"
+                                ? "Email không hợp lệ trên Muse.ai"
+                                : "Cần kiểm tra lại phiên tạo tài khoản"}
+                            </span>
+                          </div>
+                          <p className="leading-relaxed">
+                            {museJob.errorMessage ||
+                              "⚠ Hệ thống đang xử lý chậm hoặc cần hỗ trợ thêm. Vui lòng nhắn Zalo Admin để hoàn tất ngay trong 1 phút."}
+                          </p>
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            <Link
+                              href="/muse-vip"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-[#0c1517] font-bold text-xs"
+                            >
+                              Đổi Gmail trắng khác
+                            </Link>
+                            <a
+                              href={`https://zalo.me/${ZALO_PHONE}?text=${encodeURIComponent(
+                                `Chào shop CapyGo, đơn #${orderCode} (${email}) báo lỗi: ${museJob.errorMessage || museJob.step}. Nhờ hỗ trợ đổi Gmail/tạo lại giúp mình.`
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 text-white font-semibold text-xs"
+                            >
+                              Nhắn Zalo Admin hỗ trợ
+                            </a>
+                          </div>
                         </div>
                       )}
                     </div>

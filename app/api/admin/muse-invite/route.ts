@@ -4,6 +4,7 @@ import { validateEmail } from "@/lib/validations"
 import {
   createMuseInviteLookupJob,
   getMuseRegJobById,
+  getMuseRegPolicy,
   listRecentMuseInviteLookups,
   updateMuseRegJob,
 } from "@/lib/muse-reg-job"
@@ -39,7 +40,11 @@ export async function POST(req: Request) {
 
   if (action === "start") {
     const rawEmail = typeof body.email === "string" ? body.email.trim() : ""
-    const check = validateEmail(rawEmail)
+    const policy = await getMuseRegPolicy()
+    const check = validateEmail(rawEmail, {
+      blockDisposable: policy.blockDisposableEmail,
+      checkTypos: true,
+    })
     if (!check.valid || !check.normalized) {
       return NextResponse.json(
         { error: check.error || "Vui lòng nhập Email/Gmail hợp lệ." },

@@ -155,7 +155,8 @@ export async function fulfillOrder(
       item.variant?.sourceProduct?.provider === 'shoptool' ||
       item.variant?.sourceProduct?.provider === 'shoptoolgiare'
     const isBuff = Boolean(
-      !isHaiVan && (
+      !isHaiVan &&
+      item.product.fulfillmentType !== 'serials' && (
         item.tokenAmountB != null ||
         item.variant?.tokenAmountB != null ||
         item.product.fulfillmentType === 'buff' ||
@@ -526,17 +527,20 @@ export async function fulfillOrder(
     const needed = isSerialDelivery ? Math.max(0, item.quantity - alreadyDelivered) : 0
 
     if (needed > 0) {
-      // 1. Try local serial inventory first
-      const availableSerials = await db.serial.findMany({
-        where: {
-          variantId: item.variantId,
-          status: 'available',
-        },
-        take: needed,
-      })
-
+      // 1. Try local serial inventory first (atomic claim with retry on concurrent contention)
       let localDelivered = 0
-      if (availableSerials.length > 0) {
+      for (let claimAttempt = 0; claimAttempt < 3 && localDelivered < needed; claimAttempt++) {
+        const stillNeeded = needed - localDelivered
+        const availableSerials = await db.serial.findMany({
+          where: {
+            variantId: item.variantId,
+            status: 'available',
+          },
+          orderBy: { createdAt: 'asc' },
+          take: stillNeeded,
+        })
+        if (availableSerials.length === 0) break
+
         const serialIds = availableSerials.map((s) => s.id)
         const updateResult = await db.serial.updateMany({
           where: { id: { in: serialIds }, status: 'available' },
@@ -545,7 +549,8 @@ export async function fulfillOrder(
             orderItemId: item.id,
           },
         })
-        localDelivered = updateResult.count
+        localDelivered += updateResult.count
+        if (updateResult.count === availableSerials.length) break
       }
 
       const remainingNeeded = needed - localDelivered

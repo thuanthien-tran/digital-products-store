@@ -6,15 +6,17 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card"
 import { useToast } from "@/hooks/use-toast"
-import { KeyRound, UploadCloud, Trash2, Eye, EyeOff, Copy, Check } from "lucide-react"
+import { KeyRound, UploadCloud, Trash2, Eye, EyeOff, Copy, Check, AlertTriangle, RotateCcw } from "lucide-react"
 
 interface VariantOption {
   id: string
   name: string
+  availableCount?: number
 }
 
 interface SerialItem {
   id: string
+  variantId?: string
   content: string
   status: string
   productVariant: string
@@ -42,6 +44,15 @@ export function SerialManagerClient({
   const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set())
   const [revealAll, setRevealAll] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [filterVariantId, setFilterVariantId] = useState<string>("all")
+  const [filterStatus, setFilterStatus] = useState<string>("all")
+
+  const selectedVariantObj = variants.find((v) => v.id === selectedVariantId)
+  const filteredSerials = recentSerials.filter((s) => {
+    if (filterVariantId !== "all" && s.variantId !== filterVariantId) return false
+    if (filterStatus !== "all" && s.status !== filterStatus) return false
+    return true
+  })
 
   const lineCount = serialsText
     .split("\n")
@@ -78,9 +89,11 @@ export function SerialManagerClient({
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Nạp serials thất bại")
 
+      const dupText =
+        data.duplicateCount > 0 ? ` (Bỏ qua ${data.duplicateCount} dòng trùng lặp)` : ""
       toast({
-        title: "Nạp kho thành công",
-        description: `Đã nạp ${data.count} serials vào kho.`,
+        title: data.count > 0 ? "Nạp kho thành công" : "Không có dòng mới",
+        description: `Đã nạp ${data.count} serials mới vào kho.${dupText}`,
         variant: "default",
       })
 
@@ -95,6 +108,25 @@ export function SerialManagerClient({
       })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleToggleDefective = async (serialId: string, nextStatus: "available" | "defective") => {
+    try {
+      const res = await fetch("/api/admin/serials", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ serialId, status: nextStatus }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Cập nhật thất bại")
+      toast({
+        title: nextStatus === "defective" ? "Đã đánh dấu acc lỗi" : "Đã khôi phục về sẵn sàng",
+      })
+      router.refresh()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Cập nhật thất bại"
+      toast({ title: "Lỗi", description: msg, variant: "destructive" })
     }
   }
 
@@ -155,6 +187,16 @@ export function SerialManagerClient({
                     </option>
                   ))}
                 </select>
+                {selectedVariantObj &&
+                  selectedVariantObj.availableCount !== undefined &&
+                  selectedVariantObj.availableCount < 10 && (
+                    <p className="text-[11px] text-amber-400 flex items-center gap-1 pt-0.5">
+                      <AlertTriangle className="size-3 shrink-0" />
+                      <span>
+                        Kho gói này còn ít ({selectedVariantObj.availableCount} sẵn sàng) — nên nạp thêm.
+                      </span>
+                    </p>
+                  )}
               </div>
 
               <div className="space-y-1.5">
@@ -191,7 +233,7 @@ export function SerialManagerClient({
                 <span>Kho serial gần đây</span>
               </CardTitle>
               <CardDescription className="text-xs mt-1">
-                50 serial mới nhất (mặc định che nội dung nhạy cảm)
+                Hiển thị {filteredSerials.length} / {recentSerials.length} serial gần nhất (mặc định che nội dung)
               </CardDescription>
             </div>
             {recentSerials.length > 0 && (
@@ -207,12 +249,40 @@ export function SerialManagerClient({
               </Button>
             )}
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {/* Bộ lọc theo Variant & Trạng thái */}
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Lọc theo gói sản phẩm"
+                value={filterVariantId}
+                onChange={(e) => setFilterVariantId(e.target.value)}
+                className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground flex-1 min-w-[180px]"
+              >
+                <option value="all">Tất cả gói sản phẩm</option>
+                {variants.map((v) => (
+                  <option key={v.id} value={v.id} className="bg-card text-foreground">
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Lọc theo trạng thái"
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="all">Mọi trạng thái</option>
+                <option value="available">Sẵn sàng</option>
+                <option value="sold">Đã bán</option>
+                <option value="defective">Lỗi bảo hành</option>
+              </select>
+            </div>
+
             <div className="divide-y divide-border/70 border border-border rounded-xl overflow-hidden max-h-[540px] overflow-y-auto">
-              {recentSerials.length === 0 ? (
-                <p className="text-xs text-muted-foreground text-center py-10">Chưa có serial nào trong kho.</p>
+              {filteredSerials.length === 0 ? (
+                <p className="text-xs text-muted-foreground text-center py-10">Không có serial nào khớp bộ lọc.</p>
               ) : (
-                recentSerials.map((s) => {
+                filteredSerials.map((s) => {
                   const isRevealed = revealAll || revealedIds.has(s.id)
                   return (
                     <div
@@ -232,10 +302,16 @@ export function SerialManagerClient({
                           className={`px-2 py-0.5 rounded-lg text-xs font-medium border ${
                             s.status === "available"
                               ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
-                              : "bg-secondary text-muted-foreground border-border"
+                              : s.status === "defective"
+                                ? "bg-rose-500/10 text-rose-300 border-rose-500/30"
+                                : "bg-secondary text-muted-foreground border-border"
                           }`}
                         >
-                          {s.status === "available" ? "Sẵn sàng" : "Đã bán"}
+                          {s.status === "available"
+                            ? "Sẵn sàng"
+                            : s.status === "defective"
+                              ? "Lỗi"
+                              : "Đã bán"}
                         </span>
                         <button
                           type="button"
@@ -256,6 +332,28 @@ export function SerialManagerClient({
                           {copiedId === s.id ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}
                         </button>
                         {s.status === "available" && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDefective(s.id, "defective")}
+                            className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:text-amber-400 hover:bg-amber-500/10 transition-btn cursor-pointer"
+                            title="Đánh dấu lỗi"
+                            aria-label="Đánh dấu serial lỗi"
+                          >
+                            <AlertTriangle className="size-3.5" />
+                          </button>
+                        )}
+                        {s.status === "defective" && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDefective(s.id, "available")}
+                            className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:text-emerald-400 hover:bg-emerald-500/10 transition-btn cursor-pointer"
+                            title="Khôi phục về sẵn sàng"
+                            aria-label="Khôi phục serial về sẵn sàng"
+                          >
+                            <RotateCcw className="size-3.5" />
+                          </button>
+                        )}
+                        {s.status !== "sold" && (
                           <button
                             type="button"
                             onClick={() => handleDelete(s.id)}

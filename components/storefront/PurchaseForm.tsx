@@ -193,24 +193,28 @@ export function PurchaseForm({ product, variants }: PurchaseFormProps) {
   }, [pollAvailability])
 
   const selectedVariant = variants.find((v) => v.id === selectedVariantId)
+  const isStrictSerialProduct =
+    product.fulfillmentType === "serials" && product.deliveryType === "serials"
   const isBuffProduct =
-    product.fulfillmentType === "buff" ||
-    product.deliveryType === "buff" ||
-    product.deliveryType === "service" ||
-    Boolean(selectedVariant?.tokenAmountB) ||
-    variants.some((v) => Boolean(v.tokenAmountB)) ||
-    /buff/i.test(`${product.name} ${selectedVariant?.name || ""}`)
+    !isStrictSerialProduct &&
+    (product.fulfillmentType === "buff" ||
+      product.deliveryType === "buff" ||
+      product.deliveryType === "service" ||
+      Boolean(selectedVariant?.tokenAmountB) ||
+      variants.some((v) => Boolean(v.tokenAmountB)) ||
+      /buff/i.test(`${product.name} ${selectedVariant?.name || ""}`))
 
   const isVariantOutOfStock = useCallback(
     (v: PurchaseVariant): boolean => {
       if (product.statusOverride === "out_of_stock") return true
       if (v.isActive === false) return true
       if (product.statusOverride === "in_stock" || product.deliveryType === "contact") return false
+      if (isStrictSerialProduct) return getEffectiveStock(v) <= 0
       const isBuffVariant = isBuffProduct || Boolean(v.tokenAmountB) || /buff|\d+b/i.test(v.name)
       if (isBuffVariant) return false
       return getEffectiveStock(v) <= 0
     },
-    [product.statusOverride, product.deliveryType, isBuffProduct, getEffectiveStock]
+    [product.statusOverride, product.deliveryType, isStrictSerialProduct, isBuffProduct, getEffectiveStock]
   )
 
   // Buff Token Muse AI allows flexible quantity up to 5

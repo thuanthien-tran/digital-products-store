@@ -4,6 +4,7 @@ import { ensureDatabaseSchema } from "@/lib/db"
 import { getMuseVipAdminConfig } from "@/lib/muse-vip-config"
 import { getMuseWorkerStatus } from "@/lib/muse-reg-job"
 import { MuseVipApiSection } from "@/components/admin/MuseVipSection"
+import { MuseGuardPolicyCard } from "@/components/admin/MuseGuardPolicyCard"
 import { MuseInviteLookupCard } from "@/components/admin/MuseInviteLookupCard"
 
 export const dynamic = "force-dynamic"
@@ -62,6 +63,7 @@ export default async function AdminMuseVipPage() {
       </div>
 
       <MuseVipApiSection initialConfig={museVipConfig} mode="reg_only" />
+      <MuseGuardPolicyCard />
       <MuseInviteLookupCard />
     </div>
   )

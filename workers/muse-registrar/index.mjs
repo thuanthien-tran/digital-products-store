@@ -701,8 +701,15 @@ async function reportJob(jobId, payload) {
 
 function detectVerificationOrBlock(bodyLower) {
   if (!bodyLower) return null
-  if (bodyLower.includes("join the waitlist") || bodyLower.includes("isn’t available in your country") || bodyLower.includes("isn't available in your country")) {
-    return "IP bị Waitlist / giới hạn khu vực"
+  if (
+    bodyLower.includes("join the waitlist") ||
+    bodyLower.includes("isn’t available in your country") ||
+    bodyLower.includes("isn't available in your country") ||
+    bodyLower.includes("you don't have access yet") ||
+    bodyLower.includes("you don’t have access yet") ||
+    bodyLower.includes("access is currently limited")
+  ) {
+    return "IP hoặc tài khoản bị Waitlist / giới hạn quyền truy cập Muse"
   }
   if (
     bodyLower.includes("verify your age") ||
@@ -738,6 +745,77 @@ function detectVerificationOrBlock(bodyLower) {
     return "Bị chặn Cloudflare / Bot Check"
   }
   return null
+}
+
+async function detectEmailErrorOnPage(page) {
+  try {
+    const info = await page.evaluate(() => {
+      const alertSelectors = [
+        '[role="alert"]',
+        '[data-slot="form-message"]',
+        '[aria-live="assertive"]',
+        '[aria-live="polite"]',
+        '.text-destructive',
+        '.text-red-500',
+        '.text-red-400',
+        '[class*="error" i]',
+      ]
+      const alertTexts = []
+      for (const sel of alertSelectors) {
+        const els = document.querySelectorAll(sel)
+        for (const el of els) {
+          const style = window.getComputedStyle(el)
+          if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue
+          const txt = (el.textContent || "").replace(/\s+/g, " ").trim()
+          if (txt && txt.length >= 4 && txt.length <= 240) {
+            alertTexts.push(txt)
+          }
+        }
+      }
+      const bodyText = (document.body?.innerText || "").replace(/\s+/g, " ").trim()
+      return { alertTexts, bodyText }
+    })
+
+    const combined = `${info.alertTexts.join(" | ")} ${info.bodyText.slice(0, 800)}`.toLowerCase()
+    if (/too\s+many\s+(requests|attempts)|please\s+wait\s+a\s+few\s+minutes|try\s+again\s+later|rate\s+limit/i.test(combined)) {
+      return {
+        isEmailError: false,
+        isRateLimit: true,
+        reason: "Muse/Meta đang giới hạn tần suất gửi mã (Too many requests / Try again later)",
+      }
+    }
+    const patterns = [
+      { re: /invalid\s+email|valid\s+email|email\s+(address\s+)?is\s+(not\s+valid|invalid)|email\s+không\s+hợp\s+lệ/i, label: "Email không hợp lệ theo kiểm tra của Muse.ai" },
+      { re: /disposable|temporary\s+email|burner\s+email/i, label: "Muse.ai từ chối email tạm thời / mail rác" },
+      { re: /domain\s+(is\s+)?not\s+supported|email\s+(provider|domain)\s+not\s+(allowed|supported)|unsupported\s+email/i, label: "Tên miền email này không được Muse.ai hỗ trợ" },
+      { re: /not\s+eligible\s+to\s+use\s+muse|cannot\s+use\s+this\s+email|can't\s+use\s+this\s+email/i, label: "Email không đủ điều kiện đăng ký Muse.ai" },
+      { re: /unable\s+to\s+send|couldn't\s+send|could\s+not\s+send|failed\s+to\s+send\s+(code|email|otp)/i, label: "Muse.ai không thể gửi mã OTP tới email này" },
+      { re: /account\s+(is\s+)?(disabled|suspended|locked|banned)|tài\s+khoản\s+(đã\s+)?bị\s+khóa/i, label: "Email/tài khoản này đã bị khóa hoặc vô hiệu hóa trên Muse/Meta" },
+    ]
+
+    for (const p of patterns) {
+      if (p.re.test(combined)) {
+        const rawAlert = info.alertTexts.find((t) => p.re.test(t)) || ""
+        return {
+          isEmailError: true,
+          reason: rawAlert ? `${p.label} (${rawAlert})` : p.label,
+        }
+      }
+    }
+
+    // If an explicit alert element is visible with an email-related message
+    const genericEmailAlert = info.alertTexts.find((t) => /email|mail|address|invalid|error/i.test(t))
+    if (genericEmailAlert) {
+      return {
+        isEmailError: true,
+        reason: `Muse.ai báo lỗi email: ${genericEmailAlert}`,
+      }
+    }
+
+    return null
+  } catch {
+    return null
+  }
 }
 
 async function tryOpenMuseAndReachOtp(job, proxyInfo) {
@@ -810,6 +888,30 @@ async function tryOpenMuseAndReachOtp(job, proxyInfo) {
         otpReady = true
         break
       }
+      if (step >= 2) {
+        const emailErr = await detectEmailErrorOnPage(page)
+        if (emailErr?.isRateLimit) {
+          return {
+            ok: false,
+            rotateIp: true,
+            reason: emailErr.reason,
+            browser,
+            context,
+            page,
+          }
+        }
+        if (emailErr?.isEmailError) {
+          return {
+            ok: false,
+            rotateIp: false,
+            fatalStep: "invalid_email",
+            reason: emailErr.reason,
+            browser,
+            context,
+            page,
+          }
+        }
+      }
       if (step === 5 || step === 10) {
         await page.keyboard.press("Enter").catch(() => {})
       }
@@ -817,6 +919,40 @@ async function tryOpenMuseAndReachOtp(job, proxyInfo) {
     }
 
     if (!otpReady) {
+      const emailErr = await detectEmailErrorOnPage(page)
+      if (emailErr?.isRateLimit) {
+        return {
+          ok: false,
+          rotateIp: true,
+          reason: emailErr.reason,
+          browser,
+          context,
+          page,
+        }
+      }
+      if (emailErr?.isEmailError) {
+        return {
+          ok: false,
+          rotateIp: false,
+          fatalStep: "invalid_email",
+          reason: emailErr.reason,
+          browser,
+          context,
+          page,
+        }
+      }
+      const contStillDisabled = !(await btnCont.isEnabled().catch(() => true))
+      if (contStillDisabled) {
+        return {
+          ok: false,
+          rotateIp: false,
+          fatalStep: "invalid_email",
+          reason: "Muse.ai không chấp nhận định dạng email này (nút Continue bị khóa). Vui lòng kiểm tra lại địa chỉ Gmail.",
+          browser,
+          context,
+          page,
+        }
+      }
       return { ok: false, rotateIp: true, reason: "Không chuyển được sang màn hình OTP (IP có thể bị chặn)", browser, context, page }
     }
 
@@ -827,14 +963,28 @@ async function tryOpenMuseAndReachOtp(job, proxyInfo) {
   }
 }
 
-async function processJob(job) {
+const DEFAULT_POLICY = {
+  metaLinkedWarningEnabled: true,
+  metaLinkedThreshold: 1,
+  metaLinkedAction: "warn_stop",
+  metaLinkedWarningText:
+    "Phát hiện Gmail này đang liên kết với {count} tài khoản Meta (Facebook/Instagram/Threads...). Vui lòng dùng Gmail trắng thông tin chưa liên kết để tránh rủi ro bị khóa tài khoản!",
+  blockDisposableEmail: true,
+}
+
+async function processJob(job, rawPolicy) {
+  const policy = { ...DEFAULT_POLICY, ...(rawPolicy || {}) }
   console.log(`[Job ${job.id}] Bắt đầu xử lý đơn #${job.orderCode} (${job.email})`)
 
   let activeSession = null
   let currentProxy = null
 
   try {
-    await reportJob(job.id, { status: "running", step: "opening_muse" })
+    await reportJob(job.id, {
+      status: "running",
+      step: "opening_muse",
+      workerLog: `Đang mở Muse.ai và kiểm tra email ${job.email}...`,
+    })
 
     const vpnPool = await fetchAvailableVpnPool()
     const eligiblePool = vpnPool.filter((c) => !isConfCoolingDown(c.id))
@@ -844,20 +994,36 @@ async function processJob(job) {
     const maxAttempts = activePool.length > 0 ? Math.min(Math.max(MAX_IP_RETRIES, activePool.length), 20) : 1
     let completed = false
     let cancelled = false
+    let fatalStopped = false
     let lastErrorReason = "Không hoàn tất được trên các IP hiện có."
 
     // Outer IP-rotation loop: keeps switching IP if an IP hits Waitlist, Cloudflare, or Verification/Card prompt
-    for (let attempt = 1; attempt <= maxAttempts && !completed && !cancelled; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts && !completed && !cancelled && !fatalStopped; attempt++) {
       const cfgEntry = activePool.length > 0 ? activePool[(attempt - 1) % activePool.length] : null
       currentProxy?.stop()
       currentProxy = cfgEntry ? await startWireproxyForConfig(cfgEntry) : null
-      const proxyInfo = currentProxy
-      const confLabel = proxyInfo ? proxyInfo.confName : "direct"
+      let proxyInfo = currentProxy
+      let confLabel = proxyInfo ? proxyInfo.confName : "direct"
       console.log(`[Job ${job.id}] [IP ${attempt}/${maxAttempts}] Đang thử mở Muse.ai qua ${confLabel}...`)
 
       const res = await tryOpenMuseAndReachOtp(job, proxyInfo)
       if (!res.ok) {
         lastErrorReason = res.reason
+        if (res.rotateIp === false) {
+          console.warn(`[Job ${job.id}] ❌ Lỗi email/tài khoản (không xoay IP): ${res.reason}`)
+          await reportJob(job.id, {
+            status: "failed",
+            step: res.fatalStep || "invalid_email",
+            errorMessage: res.reason,
+            workerLog: res.reason,
+          }).catch(() => {})
+          fatalStopped = true
+          await res.context?.close().catch(() => {})
+          await res.browser?.close().catch(() => {})
+          currentProxy?.stop()
+          currentProxy = null
+          break
+        }
         console.warn(`[Job ${job.id}] ⚠ ${confLabel} thất bại (${res.reason}) -> tự động đổi sang IP khác...`)
         if (proxyInfo?.configId) {
           markConfCoolingDown(proxyInfo.configId)
@@ -871,7 +1037,7 @@ async function processJob(job) {
       }
 
       activeSession = res
-      const { page } = activeSession
+      let page = activeSession.page
       await reportVpnConfigHealth(proxyInfo, "ready", null)
       console.log(`[Job ${job.id}] ✅ Kết nối thành công qua ${confLabel}, đã tới màn hình OTP!`)
 
@@ -951,30 +1117,204 @@ async function processJob(job) {
           let nameDone = false
           let bdayDone = false
           let sawNewAccountFlow = false
+          let creationRetryCount = 0
+          let genericRetryClicks = 0
+          const maxCreationRetries = activePool.length > 1 ? Math.min(activePool.length, 3) : 1
+          const triedCreationConfIds = new Set(proxyInfo?.configId ? [proxyInfo.configId] : [])
 
-          for (let tick = 0; tick < 55; tick++) {
+          for (let tick = 0; tick < 65; tick++) {
             await sleep(800)
 
+            const bodyTxt = await page.evaluate(() => document.body.innerText.toLowerCase()).catch(() => "")
+
+            // 1) OTP locked due to too many failed attempts
+            if (
+              /too\s+many\s+(failed\s+)?attempts|too\s+many\s+incorrect|temporarily\s+locked/i.test(bodyTxt) &&
+              (bodyTxt.includes("code") || bodyTxt.includes("otp") || bodyTxt.includes("mã"))
+            ) {
+              const lockMsg =
+                "Nhập sai mã OTP quá nhiều lần — Muse/Meta đã tạm khóa xác thực cho email này. Vui lòng đợi vài phút hoặc đổi sang Gmail khác."
+              console.warn(`[Job ${job.id}] ❌ ${lockMsg}`)
+              await reportJob(job.id, {
+                status: "failed",
+                step: "otp_locked",
+                errorMessage: lockMsg,
+                workerLog: lockMsg,
+              }).catch(() => {})
+              fatalStopped = true
+              break
+            }
+
+            // 2) OTP expired -> auto click Resend and ask user for latest code
+            if (/code\s+(has\s+)?expired|expired\s+code|mã\s+(đã\s+)?hết\s+hạn/i.test(bodyTxt)) {
+              const resendBtn = page
+                .locator('button:visible:has-text("Resend"), a:visible:has-text("Resend"), button:visible:has-text("Gửi lại")')
+                .first()
+              if (await resendBtn.isVisible().catch(() => false)) {
+                await resendBtn.click().catch(() => {})
+              }
+              await reportJob(job.id, {
+                status: "waiting_otp",
+                step: "waiting_otp",
+                otpCode: null,
+                otpError: "Mã OTP đã hết hạn — hệ thống vừa tự động gửi mã mới về Gmail, vui lòng nhập mã mới nhất!",
+                workerLog: "Mã OTP hết hạn -> đã tự động bấm gửi lại mã mới.",
+              })
+              otpRejected = true
+              break
+            }
+
+            // 3) Incorrect OTP
             const otpErr = page
-              .locator('text="That code is incorrect", text="Invalid code", text="expired", text="Mã không chính xác"')
+              .locator('text="That code is incorrect", text="Invalid code", text="Mã không chính xác"')
               .first()
             if (await otpErr.isVisible().catch(() => false)) {
               await reportJob(job.id, {
                 status: "waiting_otp",
                 step: "waiting_otp",
                 otpCode: null,
-                otpError: "Mã OTP không chính xác hoặc đã hết hạn. Vui lòng kiểm tra lại Gmail.",
+                otpError: "Mã OTP không chính xác. Vui lòng kiểm tra lại Gmail và nhập lại.",
               })
               otpRejected = true
               break
             }
 
-            const bodyTxt = await page.evaluate(() => document.body.innerText.toLowerCase()).catch(() => "")
+            // 4) Account suspended / disabled / locked after OTP -> stop immediately (not an IP issue)
+            if (
+              /account\s+(has\s+been\s+)?(suspended|disabled|locked|banned)|tài\s+khoản\s+(đã\s+)?bị\s+khóa/i.test(bodyTxt)
+            ) {
+              const lockReason =
+                "Tài khoản/Email này đã bị Meta/Muse khóa hoặc vô hiệu hóa. Vui lòng dùng một Gmail trắng khác."
+              console.warn(`[Job ${job.id}] ❌ ${lockReason}`)
+              await reportJob(job.id, {
+                status: "failed",
+                step: "invalid_email",
+                errorMessage: lockReason,
+                workerLog: lockReason,
+              }).catch(() => {})
+              fatalStopped = true
+              break
+            }
+
+            // 5) "Something went wrong — You can't create a new account at the moment." (DOB / create account block)
+            const isAccountCreationBlocked =
+              bodyTxt.includes("you can't create a new account at the moment") ||
+              bodyTxt.includes("you can’t create a new account at the moment") ||
+              bodyTxt.includes("cannot create a new account at the moment") ||
+              bodyTxt.includes("you can't create a new account right now") ||
+              bodyTxt.includes("unable to create account")
+
+            if (isAccountCreationBlocked) {
+              if (creationRetryCount < maxCreationRetries) {
+                creationRetryCount++
+                bdayDone = false
+                const nextCfg = activePool.find((c) => !triedCreationConfIds.has(c.id))
+
+                if (nextCfg) {
+                  triedCreationConfIds.add(nextCfg.id)
+                  const resumeUrl = page.url()
+                  const storageState = await activeSession.context.storageState().catch(() => null)
+                  console.warn(
+                    `[Job ${job.id}] ⚠ Gặp "You can't create a new account at the moment" trên ${confLabel} -> luân phiên đổi sang IP ${nextCfg.name} (lần ${creationRetryCount}/${maxCreationRetries}) & F5 giữ phiên...`
+                  )
+                  await reportJob(job.id, {
+                    workerLog: `Gặp lỗi Meta chặn tạo acc trên ${confLabel} -> đang tự động đổi sang IP ${nextCfg.name} (lần ${creationRetryCount}/${maxCreationRetries}) và tải lại trang...`,
+                  }).catch(() => {})
+
+                  if (proxyInfo?.configId) {
+                    markConfCoolingDown(proxyInfo.configId)
+                    await reportVpnConfigHealth(proxyInfo, "overloaded", "You can't create a new account at the moment")
+                  }
+
+                  await activeSession.context.close().catch(() => {})
+                  await activeSession.browser.close().catch(() => {})
+                  currentProxy?.stop()
+
+                  currentProxy = await startWireproxyForConfig(nextCfg)
+                  proxyInfo = currentProxy
+                  confLabel = proxyInfo ? proxyInfo.confName : "direct"
+
+                  const newBrowser = await chromium.launch({
+                    headless: HEADLESS,
+                    ...(proxyInfo ? { proxy: { server: proxyInfo.server } } : {}),
+                  })
+                  const newContext = await newBrowser.newContext({
+                    viewport: { width: 1280, height: 800 },
+                    locale: "en-US",
+                    timezoneId: "America/Toronto",
+                    permissions: ["clipboard-read", "clipboard-write"],
+                    ...(storageState ? { storageState } : {}),
+                  })
+                  const newPage = await newContext.newPage()
+                  activeSession = { ok: true, browser: newBrowser, context: newContext, page: newPage }
+                  page = newPage
+                  await page.goto(resumeUrl, { waitUntil: "domcontentloaded", timeout: 25000 }).catch(() => {})
+                  await sleep(1800)
+                  continue
+                } else {
+                  console.warn(
+                    `[Job ${job.id}] ⚠ Gặp "You can't create a new account at the moment" (chỉ có 1 IP) -> bấm OK & F5 thử lại...`
+                  )
+                  await reportJob(job.id, {
+                    workerLog: "Gặp lỗi Meta chặn tạo acc -> đang bấm OK & F5 tải lại trang để thử lại...",
+                  }).catch(() => {})
+                  const okBtn = page.locator('button:visible:has-text("OK"), button:visible:has-text("Ok")').first()
+                  if (await okBtn.isVisible().catch(() => false)) {
+                    await okBtn.click({ force: true }).catch(() => {})
+                    await sleep(600)
+                  }
+                  await page.reload({ waitUntil: "domcontentloaded", timeout: 20000 }).catch(() => {})
+                  await sleep(1800)
+                  continue
+                }
+              }
+
+              // Exhausted IP rotation / reload retries -> report clearly as email/domain rejection!
+              const blockedMsg =
+                "Muse/Meta từ chối tạo tài khoản mới với email này (\"You can't create a new account at the moment\") sau khi hệ thống đã tự động đổi IP và tải lại trang. Nguyên nhân thường do tên miền email không hợp lệ hoặc email bị Meta hạn chế — vui lòng đổi sang một Gmail trắng khác!"
+              console.warn(`[Job ${job.id}] ❌ Thất bại sau ${creationRetryCount} lần đổi IP/F5: ${blockedMsg}`)
+              await reportJob(job.id, {
+                status: "failed",
+                step: "account_creation_blocked",
+                errorMessage: blockedMsg,
+                workerLog: blockedMsg,
+              }).catch(() => {})
+              fatalStopped = true
+              break
+            }
+
+            // 6) Generic "Something went wrong" + Retry / Try again button (e.g., Getting Ready cloud glitch)
+            if (bodyTxt.includes("something went wrong") && genericRetryClicks < 2) {
+              const retryBtn = page
+                .locator('button:visible:has-text("Try again"), button:visible:has-text("Retry"), button:visible:has-text("Thử lại")')
+                .first()
+              if (await retryBtn.isVisible().catch(() => false)) {
+                genericRetryClicks++
+                console.log(`[Job ${job.id}] Gặp "Something went wrong" -> tự động bấm Try again (lần ${genericRetryClicks}/2)...`)
+                await reportJob(job.id, {
+                  workerLog: `Muse báo lỗi tạm thời -> tự động bấm thử lại (lần ${genericRetryClicks}/2)...`,
+                }).catch(() => {})
+                await retryBtn.click({ force: true }).catch(() => {})
+                await sleep(2000)
+                continue
+              }
+            }
 
             // Check if Muse threw Waitlist / Age / Card / Identity verification -> rotate to another IP!
             const verifyReason = detectVerificationOrBlock(bodyTxt)
             if (verifyReason) {
               lastErrorReason = verifyReason
+              if (activePool.length <= 1) {
+                console.warn(`[Job ${job.id}] ❌ ${confLabel} gặp "${verifyReason}" (chỉ có 1 VPN config -> dừng gọn)`)
+                await reportJob(job.id, {
+                  status: "failed",
+                  step: "access_limited",
+                  errorMessage: `${verifyReason}. Vui lòng thêm thêm cấu hình VPN hoặc thử bằng một Gmail trắng khác.`,
+                  workerLog: verifyReason,
+                }).catch(() => {})
+                fatalStopped = true
+                break
+              }
               console.warn(`[Job ${job.id}] ⚠ ${confLabel} gặp "${verifyReason}" -> tự động chuyển sang IP khác để đăng nhập thẳng...`)
               if (proxyInfo?.configId) {
                 markConfCoolingDown(proxyInfo.configId)
@@ -984,21 +1324,61 @@ async function processJob(job) {
               break
             }
 
-            if (bodyTxt.includes("will have access to muse")) {
-              console.log(`[Job ${job.id}] Phát hiện màn "will have access to Muse" -> click thẻ/Continue`)
-              const cardBtn = page.locator('[role="button"]:visible:has-text("will have access to Muse"), button:visible:has-text("Continue"), button:visible:has-text("Tiếp tục")').first()
-              if (await cardBtn.isVisible().catch(() => false)) {
-                await cardBtn.click({ force: true })
-                await sleep(1500)
-                continue
-              }
-            }
+            const isMetaLinkedScreen =
+              bodyTxt.includes("will have access to muse") ||
+              bodyTxt.includes("continue with your meta account") ||
+              bodyTxt.includes("found a meta account associated") ||
+              bodyTxt.includes("tiếp tục với tài khoản")
 
-            if (bodyTxt.includes("continue with your meta account") || bodyTxt.includes("tiếp tục với tài khoản")) {
-              console.log(`[Job ${job.id}] Phát hiện "Continue with your Meta Account" -> click Continue`)
-              const metaBtn = page.locator('button:visible:has-text("Continue"), button:visible:has-text("Tiếp tục")').first()
+            if (isMetaLinkedScreen) {
+              const mProfiles = bodyTxt.match(/(\d+)\s+profiles?\s+will\s+have\s+access\s+to\s+muse/i)
+              const linkedCount = mProfiles ? parseInt(mProfiles[1], 10) : 1
+              const shouldTriggerPolicy =
+                policy.metaLinkedWarningEnabled &&
+                linkedCount >= Math.max(1, Number(policy.metaLinkedThreshold) || 1)
+
+              if (shouldTriggerPolicy && policy.metaLinkedAction === "warn_stop") {
+                const warningMsg = String(policy.metaLinkedWarningText || DEFAULT_POLICY.metaLinkedWarningText).replace(
+                  /\{count\}/g,
+                  String(linkedCount)
+                )
+                console.warn(`[Job ${job.id}] ⚠ Phát hiện Gmail liên kết ${linkedCount} tài khoản Meta -> dừng và cảnh báo người dùng!`)
+                await reportJob(job.id, {
+                  status: "failed",
+                  step: "meta_linked_warning",
+                  errorMessage: warningMsg,
+                  workerLog: `META_LINKED_WARNING|${linkedCount}|${warningMsg}`,
+                }).catch(() => {})
+                fatalStopped = true
+                break
+              }
+
+              if (shouldTriggerPolicy && policy.metaLinkedAction === "create_new") {
+                console.log(`[Job ${job.id}] Phát hiện ${linkedCount} profile Meta liên kết -> chọn "Create new account"`)
+                await reportJob(job.id, {
+                  workerLog: `Phát hiện ${linkedCount} profile Meta liên kết -> đang chọn tạo tài khoản mới tách biệt...`,
+                }).catch(() => {})
+                const createNewBtn = page
+                  .locator('a:visible:has-text("Create new account"), button:visible:has-text("Create new account"), [role="button"]:visible:has-text("Create new account"), :visible:has-text("Tạo tài khoản mới")')
+                  .first()
+                if (await createNewBtn.isVisible().catch(() => false)) {
+                  sawNewAccountFlow = true
+                  await createNewBtn.click({ force: true })
+                  await sleep(1800)
+                  continue
+                }
+              }
+
+              // Default / "continue" action
+              console.log(`[Job ${job.id}] Phát hiện màn Meta Account (${linkedCount} profile) -> click Continue`)
+              await reportJob(job.id, {
+                workerLog: `Đang xác nhận Meta Account (${linkedCount} profile)...`,
+              }).catch(() => {})
+              const metaBtn = page
+                .locator('button:visible:has-text("Continue"), button:visible:has-text("Tiếp tục"), [role="button"]:visible:has-text("will have access to Muse")')
+                .first()
               if (await metaBtn.isVisible().catch(() => false)) {
-                await metaBtn.click()
+                await metaBtn.click({ force: true })
                 await sleep(1500)
                 continue
               }
@@ -1138,21 +1518,37 @@ async function processJob(job) {
             }
           }
 
-          if (!completed && !otpRejected && !rotateDueToVerification) {
+          if (!completed && !otpRejected && !rotateDueToVerification && !fatalStopped) {
             const curUrl = page.url()
             const snippet = (await page.evaluate(() => document.body.innerText.slice(0, 180)).catch(() => "")).replace(/\s+/g, " ")
             lastErrorReason = `Không hoàn tất được bước sau OTP (${curUrl}): ${snippet}`
-            console.warn(`[Job ${job.id}] ⚠ ${confLabel} bị kẹt sau OTP -> đổi sang IP khác...`)
-            if (proxyInfo?.configId) {
-              markConfCoolingDown(proxyInfo.configId)
-              await reportVpnConfigHealth(proxyInfo, "overloaded", lastErrorReason)
+            const isMetaOrAccountBlocker =
+              /auth\.meta\.com|facebook\.com|accountscenter|instagram\.com/i.test(curUrl) ||
+              /enter your password|two-factor|2fa|approve from another device|meta account/i.test(snippet)
+
+            if (isMetaOrAccountBlocker || activePool.length <= 1) {
+              console.warn(`[Job ${job.id}] ❌ Dừng phiên (không lặp xoay IP): ${lastErrorReason}`)
+              await reportJob(job.id, {
+                status: "failed",
+                step: "stuck_after_otp",
+                errorMessage: lastErrorReason,
+                workerLog: lastErrorReason,
+              }).catch(() => {})
+              fatalStopped = true
+            } else {
+              console.warn(`[Job ${job.id}] ⚠ ${confLabel} bị kẹt sau OTP -> đổi sang IP khác...`)
+              if (proxyInfo?.configId) {
+                markConfCoolingDown(proxyInfo.configId)
+                await reportVpnConfigHealth(proxyInfo, "overloaded", lastErrorReason)
+              }
+              rotateDueToVerification = true
             }
-            rotateDueToVerification = true
           }
+          if (fatalStopped) break
         }
       }
 
-      if (!completed && !cancelled && !rotateDueToVerification) {
+      if (!completed && !cancelled && !rotateDueToVerification && !fatalStopped) {
         console.log(`[Job ${job.id}] ⏱ Hết 5 phút chưa nhập OTP -> tự động hủy phiên để giải phóng Worker.`)
         await reportJob(job.id, {
           status: "cancelled",
@@ -1169,7 +1565,7 @@ async function processJob(job) {
       currentProxy = null
     }
 
-    if (!completed && !cancelled) {
+    if (!completed && !cancelled && !fatalStopped) {
       throw new Error(`Đã thử qua ${maxAttempts} IP nhưng vẫn gặp yêu cầu xác thực/chặn: ${lastErrorReason}`)
     }
   } catch (err) {
@@ -1243,12 +1639,12 @@ async function main() {
     while (true) {
       slotLastAlive[slotIdx] = Date.now()
       try {
-        const { job } = await apiFetch("/api/worker/muse/next", { method: "POST" })
+        const { job, policy } = await apiFetch("/api/worker/muse/next", { method: "POST" })
         slotLastAlive[slotIdx] = Date.now()
         if (job) {
           slotJobStartedAt[slotIdx] = Date.now()
           try {
-            await processJob(job)
+            await processJob(job, policy)
           } finally {
             slotJobStartedAt[slotIdx] = null
             slotLastAlive[slotIdx] = Date.now()

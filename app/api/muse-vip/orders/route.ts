@@ -9,6 +9,7 @@ import {
   findPackageDefByExternalVariantId,
 } from '@/lib/muse-vip-config'
 import { ORDER_EXPIRY_MS } from '@/lib/order-expiry'
+import { getMuseRegPolicy } from '@/lib/muse-reg-job'
 
 export async function POST(req: Request) {
   try {
@@ -41,7 +42,11 @@ export async function POST(req: Request) {
       )
     }
 
-    const emailCheck = validateEmail(customerEmail)
+    const policy = await getMuseRegPolicy()
+    const emailCheck = validateEmail(customerEmail, {
+      blockDisposable: policy.blockDisposableEmail,
+      checkTypos: true,
+    })
     if (!emailCheck.valid || !emailCheck.normalized) {
       return NextResponse.json(
         { error: emailCheck.error || 'Vui lòng nhập địa chỉ Email / Gmail hợp lệ.' },
