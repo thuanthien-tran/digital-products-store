@@ -117,6 +117,8 @@ export function MuseInviteLookupCard() {
   const [loadingOtp, setLoadingOtp] = useState(false)
   const [loadingResend, setLoadingResend] = useState(false)
   const [loadingCancel, setLoadingCancel] = useState(false)
+  const [loadingBuff30B, setLoadingBuff30B] = useState(false)
+  const [buffedJobIds, setBuffedJobIds] = useState<Record<string, string>>({})
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [countdownSec, setCountdownSec] = useState(300)
   const [dismissedAlertJobId, setDismissedAlertJobId] = useState<string | null>(null)
@@ -402,6 +404,45 @@ export function MuseInviteLookupCard() {
     }
   }
 
+  const handleTriggerBuff30B = async () => {
+    if (!activeJob || !activeJob.inviteCode) return
+    setLoadingBuff30B(true)
+    try {
+      const res = await fetch("/api/admin/muse-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "buff_30b", jobId: activeJob.id, amountB: 30 }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data?.success) {
+        toast({
+          variant: "destructive",
+          title: "Gửi lệnh Buff 30B thất bại",
+          description: data?.error || "Không thể gửi lệnh sang AccGiaRe API.",
+        })
+        return
+      }
+      if (data.job) {
+        setActiveJob(data.job as InviteLookupJob)
+      }
+      const orderNum = data.buff?.orderNumber || "OK"
+      setBuffedJobIds((prev) => ({ ...prev, [activeJob.id]: String(orderNum) }))
+      toast({
+        title: `Đã đẩy lệnh Buff 30B (#${orderNum})`,
+        description: `Mã mời ${activeJob.inviteCode} đang được AccGiaRe tự động bơm 30B Token.`,
+      })
+      void fetchRecentJobs()
+    } catch {
+      toast({
+        variant: "destructive",
+        title: "Lỗi kết nối",
+        description: "Không thể gọi API Buff 30B AccGiaRe.",
+      })
+    } finally {
+      setLoadingBuff30B(false)
+    }
+  }
+
   return (
     <section className="rounded-xl border border-border/60 bg-card/80 p-6 space-y-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -613,14 +654,28 @@ export function MuseInviteLookupCard() {
                       ? "Đã sao chép"
                       : "Copy mã mời"}
                   </Button>
-                  <Button asChild className="gap-2 bg-amber-500 text-slate-950 hover:bg-amber-400">
+                  <Button
+                    type="button"
+                    onClick={handleTriggerBuff30B}
+                    disabled={loadingBuff30B || Boolean(buffedJobIds[activeJob.id])}
+                    className="gap-2 bg-amber-500 text-slate-950 hover:bg-amber-400 font-semibold"
+                  >
+                    {loadingBuff30B ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Zap className="h-4 w-4" />
+                    )}
+                    {buffedJobIds[activeJob.id]
+                      ? `Đã đẩy Buff 30B (#${buffedJobIds[activeJob.id]})`
+                      : "Bơm 30B ngay (AccGiaRe API)"}
+                  </Button>
+                  <Button asChild variant="outline" size="sm" className="gap-1.5">
                     <Link
                       href={`/buff-muse?code=${encodeURIComponent(activeJob.inviteCode)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      <Zap className="h-4 w-4" />
-                      Buff Token cho mã này
+                      Mở trang Buff
                     </Link>
                   </Button>
                 </div>

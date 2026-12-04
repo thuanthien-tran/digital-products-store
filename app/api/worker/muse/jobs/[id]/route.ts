@@ -130,9 +130,34 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
                 tokenAmountB: targetItem.tokenAmountB ?? 30,
               },
             })
-            await fulfillOrder(order.id).catch((buffErr) => {
+            let buffErrorMsg: string | null = null
+            try {
+              await fulfillOrder(order.id)
+            } catch (buffErr) {
+              buffErrorMsg = buffErr instanceof Error ? buffErr.message : String(buffErr)
               console.error("[Worker Muse Auto-Buff 30B Error]", buffErr)
+            }
+
+            const buffRec = await prisma.buffFulfillment.findUnique({
+              where: { orderItemId: targetItem.id },
             })
+            if (buffRec && (buffRec.status === "processing" || buffRec.status === "succeeded")) {
+              const codeLabel = buffRec.providerOrderCode ? `#${buffRec.providerOrderCode}` : "AccGiaRe API"
+              await updateMuseRegJob(updated.id, {
+                workerLog: `Đã tạo acc (${updated.inviteCode}) & đẩy lệnh Buff 30B sang ${codeLabel} (${buffRec.status}).`,
+              })
+            } else {
+              const reason =
+                buffRec?.errorMessage ||
+                buffErrorMsg ||
+                "Chưa kết nối được API Buff 30B AccGiaRe (kiểm tra API Key / số dư ví CTV)."
+              await updateMuseRegJob(updated.id, {
+                status: "need_admin",
+                step: "need_admin",
+                errorMessage: `Đã tạo acc thành công (Mã mời: ${updated.inviteCode}), nhưng đẩy lệnh Buff 30B thất bại: ${reason}`,
+                workerLog: `Auto-Buff 30B failed: ${reason}`,
+              })
+            }
           } else {
             await updateMuseRegJob(updated.id, {
               status: "need_admin",

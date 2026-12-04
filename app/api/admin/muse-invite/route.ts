@@ -2,6 +2,11 @@ import { NextResponse } from "next/server"
 import { verifyAdminRequest } from "@/lib/auth"
 import { validateEmail } from "@/lib/validations"
 import {
+  ACCGIARE_BUFF_VARIANT_ID,
+  createAccgiareOrder,
+  getAccgiareActiveConnection,
+} from "@/lib/accgiare-affiliate"
+import {
   createMuseInviteLookupJob,
   getMuseRegJobById,
   getMuseRegPolicy,
@@ -97,6 +102,71 @@ export async function POST(req: Request) {
       errorMessage: "Admin đã hủy phiên tra cứu.",
     })
     return NextResponse.json({ success: true, job })
+  }
+
+  if (action === "buff_30b") {
+    if (!existing.inviteCode) {
+      return NextResponse.json(
+        { error: "Phiên này chưa có mã mời 6 ký tự để gửi lệnh Buff." },
+        { status: 400 }
+      )
+    }
+    const rawAmount = Number(body.amountB ?? 30)
+    const amountB = Number.isFinite(rawAmount)
+      ? Math.max(1, Math.min(31, Math.floor(rawAmount)))
+      : 30
+
+    const { config: accgiareConfig } = await getAccgiareActiveConnection()
+    if (!accgiareConfig) {
+      return NextResponse.json(
+        { error: "Chưa cấu hình kết nối API AccGiaRe. Vui lòng nhập API Key AccGiaRe trong mục Đại lý & Kết nối." },
+        { status: 400 }
+      )
+    }
+
+    const clientOrderId = `ADMBUFF-${existing.id.slice(-8)}-${Date.now().toString(36).toUpperCase()}`
+    const buffRes = await createAccgiareOrder(accgiareConfig, {
+      variantId: ACCGIARE_BUFF_VARIANT_ID,
+      quantity: amountB,
+      clientOrderId,
+      customerEmail: existing.email,
+      inviteCode: existing.inviteCode,
+      note: `Admin Buff ${amountB}B - Invite: ${existing.inviteCode}`,
+    })
+
+    if (!buffRes.success) {
+      const errMsg = buffRes.isInsufficientBalance
+        ? `Ví CTV AccGiaRe không đủ số dư (${buffRes.error || "Thiếu tiền"}).`
+        : buffRes.error || "Gửi lệnh Buff sang AccGiaRe API thất bại."
+      return NextResponse.json({ error: errMsg }, { status: 400 })
+    }
+
+    const remoteCode = buffRes.orderNumber ? String(buffRes.orderNumber) : buffRes.orderId || clientOrderId
+    const costText =
+      typeof buffRes.totalCostVnd === "number"
+        ? ` · Chi ví: ${buffRes.totalCostVnd.toLocaleString("vi-VN")}đ`
+        : ""
+    const balText =
+      typeof buffRes.remainingWalletBalanceVnd === "number"
+        ? ` · Còn lại: ${buffRes.remainingWalletBalanceVnd.toLocaleString("vi-VN")}đ`
+        : ""
+
+    const job = await updateMuseRegJob(jobId, {
+      workerLog: `✅ Đã gửi lệnh Buff ${amountB}B sang AccGiaRe (#${remoteCode}) cho mã ${existing.inviteCode}${costText}${balText}`,
+    })
+
+    return NextResponse.json({
+      success: true,
+      job,
+      buff: {
+        orderId: buffRes.orderId || null,
+        orderNumber: remoteCode,
+        status: buffRes.status || "processing",
+        totalCostVnd: buffRes.totalCostVnd ?? null,
+        remainingWalletBalanceVnd: buffRes.remainingWalletBalanceVnd ?? null,
+        amountB,
+      },
+    })
   }
 
   return NextResponse.json({ error: "Hành động không hợp lệ" }, { status: 400 })

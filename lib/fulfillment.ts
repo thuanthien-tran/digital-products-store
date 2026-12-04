@@ -154,9 +154,11 @@ export async function fulfillOrder(
       item.variant?.connection?.provider === 'shoptoolgiare' ||
       item.variant?.sourceProduct?.provider === 'shoptool' ||
       item.variant?.sourceProduct?.provider === 'shoptoolgiare'
+    const isStrictSerialProduct =
+      item.product.deliveryType === 'serials' && item.product.fulfillmentType === 'serials'
     const isBuff = Boolean(
       !isHaiVan &&
-      item.product.fulfillmentType !== 'serials' && (
+      !isStrictSerialProduct && (
         item.tokenAmountB != null ||
         item.variant?.tokenAmountB != null ||
         item.product.fulfillmentType === 'buff' ||
@@ -1078,8 +1080,9 @@ export async function fulfillOrder(
         try {
           const { ensureMuseRegJobForOrder } = await import('./muse-reg-job')
           const isBuff30B =
-            Boolean(item.variantName?.includes('30B')) ||
-            Boolean(item.variant?.sourceProduct?.externalId?.includes('30b'))
+            /30\s*b|30\s*tỷ/i.test(item.variantName || '') ||
+            item.variant?.sourceProduct?.externalId === '8a6c10de-30ce-4160-8bac-5cbf58af5c30' ||
+            Boolean(item.variant?.sourceProduct?.externalId?.toLowerCase().includes('30b'))
           await ensureMuseRegJobForOrder({
             orderId: order.id,
             orderCode: order.code,

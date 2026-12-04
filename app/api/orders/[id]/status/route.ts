@@ -117,11 +117,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       } catch (fErr) {
         console.error("[Auto-Fulfillment on Status Poll Error]:", fErr)
       }
-    } else if (currentStatus === "paid" && totalPaid >= order.totalCents && order.totalCents > 0) {
+    } else if (currentStatus === "paid" && totalPaid >= order.totalCents) {
       const hasActiveBuff = currentItems.some(
         (it) => it.buffFulfillment && (it.buffFulfillment.status === "submitting" || it.buffFulfillment.status === "processing")
       )
       const hasPendingAccgiareService =
+        order.totalCents > 0 &&
         Boolean(order.note?.includes("[ACCGIARE_ORDER:")) &&
         currentItems.some((it) => it.serials.length < it.quantity)
 
