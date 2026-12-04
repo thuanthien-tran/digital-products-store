@@ -1,46 +1,20 @@
-import { SignJWT, jwtVerify } from 'jose'
+import {
+  createAdminToken,
+  signAdminToken,
+  verifyAdminToken,
+  createCtvToken,
+  verifyCtvToken,
+} from './auth-edge'
 
-function getJwtSecret(): Uint8Array {
-  const secretStr = process.env.JWT_SECRET
-  if (!secretStr) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('FATAL: JWT_SECRET environment variable must be set in production.')
-    }
-    return new TextEncoder().encode('dev_insecure_fallback_secret_only_for_local_development')
-  }
-  return new TextEncoder().encode(secretStr)
-}
-
-export async function createAdminToken(username: string, tokenVersion = 1): Promise<string> {
-  return new SignJWT({ username, role: 'admin', tv: tokenVersion })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('24h')
-    .sign(getJwtSecret())
-}
-
-export const signAdminToken = createAdminToken
-
-export async function verifyAdminToken(token: string): Promise<{ username: string; tv: number } | null> {
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret())
-    if (payload.role !== 'admin' || typeof payload.username !== 'string') {
-      return null
-    }
-    const tv = typeof payload.tv === 'number' ? payload.tv : 1
-    return { username: payload.username, tv }
-  } catch {
-    return null
-  }
-}
+export { createAdminToken, signAdminToken, verifyAdminToken, createCtvToken, verifyCtvToken }
 
 /**
  * Universal admin request verifier.
  * Checks HTTP Authorization Header (Bearer token) or HttpOnly cookie 'admin_token'
- * and enforces server-side tokenVersion revocation.
+ * and enforces server-side tokenVersion & per-session (jti) revocation.
  */
-export async function verifyAdminRequest(req: Request): Promise<{ authenticated: boolean; username?: string }> {
-  let verified: { username: string; tv: number } | null = null
+export async function verifyAdminRequest(req: Request): Promise<{ authenticated: boolean; username?: string; jti?: string }> {
+  let verified: { username: string; tv: number; jti?: string } | null = null
 
   // 1. Check Authorization Header: Bearer <token>
   const authHeader = req.headers.get('authorization')
@@ -69,30 +43,17 @@ export async function verifyAdminRequest(req: Request): Promise<{ authenticated:
     if (verified.tv < currentVersion) {
       return { authenticated: false }
     }
+    if (verified.jti) {
+      const { isAdminSessionRevoked } = await import('./control-center/admin-sessions')
+      if (await isAdminSessionRevoked(verified.jti)) {
+        return { authenticated: false }
+      }
+    }
   } catch {
     // Non-fatal in edge/non-DB contexts
   }
 
-  return { authenticated: true, username: verified.username }
-}
-
-export async function createCtvToken(tokenVersion = 1): Promise<string> {
-  return new SignJWT({ role: 'ctv', tv: tokenVersion })
-    .setProtectedHeader({ alg: 'HS256' })
-    .setIssuedAt()
-    .setExpirationTime('30d')
-    .sign(getJwtSecret())
-}
-
-export async function verifyCtvToken(token: string): Promise<{ valid: boolean; role?: string; tv: number }> {
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret())
-    const isOk = payload.role === 'ctv' || payload.role === 'admin'
-    const tv = typeof payload.tv === 'number' ? payload.tv : 1
-    return { valid: isOk, role: typeof payload.role === 'string' ? payload.role : undefined, tv }
-  } catch {
-    return { valid: false, tv: 0 }
-  }
+  return { authenticated: true, username: verified.username, jti: verified.jti }
 }
 
 export async function verifyCtvRequest(req: Request): Promise<boolean> {

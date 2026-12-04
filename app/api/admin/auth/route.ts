@@ -1,3 +1,4 @@
+import crypto from "node:crypto"
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { prisma } from "@/lib/db"
@@ -7,6 +8,9 @@ import {
 } from "@/lib/auth"
 import { getAuthTokenVersion } from "@/lib/auth-revocation"
 import { getClientIp } from "@/lib/rate-limit"
+import { recordAdminSession } from "@/lib/control-center/admin-sessions"
+import { writeAuditLog } from "@/lib/control-center/audit-log"
+import { recordSecurityEvent } from "@/lib/control-center/security-engine"
 import {
   verifyPassword,
   hashPassword,
@@ -91,11 +95,45 @@ export async function POST(req: Request) {
     }
 
     if (!isAuthenticated) {
+      recordSecurityEvent({
+        ip: clientIp,
+        severity: "medium",
+        category: "login_failed",
+        signalType: "suspicious_signal",
+        riskDelta: 15,
+        reasons: [`Đăng nhập Admin thất bại cho tài khoản "${userStr || "(trống)"}"`],
+        routeTemplate: "/api/admin/auth",
+        summary: `Failed admin login from ${clientIp}`,
+      })
+      void writeAuditLog({
+        actor: userStr || "unknown",
+        action: "admin.login",
+        resourceType: "admin_session",
+        resourceId: userStr || "unknown",
+        result: "denied",
+        sourceIp: clientIp,
+      })
       return NextResponse.json({ error: "Sai tên đăng nhập hoặc mật khẩu" }, { status: 401 })
     }
 
     const tokenVersion = await getAuthTokenVersion("admin")
-    const token = await createAdminToken(authenticatedUser, tokenVersion)
+    const sessionJti = crypto.randomUUID()
+    const token = await createAdminToken(authenticatedUser, tokenVersion, sessionJti)
+    await recordAdminSession({
+      jti: sessionJti,
+      username: authenticatedUser,
+      ip: clientIp,
+      userAgent: req.headers.get("user-agent"),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    })
+    void writeAuditLog({
+      actor: authenticatedUser,
+      action: "admin.login",
+      resourceType: "admin_session",
+      resourceId: sessionJti.slice(0, 12),
+      result: "success",
+      sourceIp: clientIp,
+    })
     const cookieStore = await cookies()
     cookieStore.set("admin_token", token, {
       httpOnly: true,

@@ -43,8 +43,27 @@ export function VisitorTracker() {
       lastPingAtRef.current = now
 
       try {
+        const searchParams =
+          typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null
+        const payload = {
+          eventType: force ? "heartbeat" : pathname.startsWith("/product/") ? "product_view" : "page_view",
+          path: pathname,
+          referrer: typeof document !== "undefined" ? document.referrer || "" : "",
+          utmSource: searchParams?.get("utm_source") || undefined,
+          utmMedium: searchParams?.get("utm_medium") || undefined,
+          utmCampaign: searchParams?.get("utm_campaign") || undefined,
+          viewport:
+            typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : undefined,
+          language: typeof navigator !== "undefined" ? navigator.language : undefined,
+          timezone:
+            typeof Intl !== "undefined"
+              ? Intl.DateTimeFormat().resolvedOptions().timeZone
+              : undefined,
+        }
         const res = await fetch("/api/analytics/ping", {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
           keepalive: true,
         })
         if (!res.ok || cancelled) return

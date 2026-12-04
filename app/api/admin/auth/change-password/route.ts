@@ -1,3 +1,4 @@
+import crypto from "node:crypto"
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
 import { prisma } from "@/lib/db"
@@ -6,6 +7,9 @@ import {
   createAdminToken,
 } from "@/lib/auth"
 import { bumpAuthTokenVersion } from "@/lib/auth-revocation"
+import { getClientIp } from "@/lib/rate-limit"
+import { recordAdminSession, revokeOtherAdminSessions } from "@/lib/control-center/admin-sessions"
+import { writeAuditLog } from "@/lib/control-center/audit-log"
 import {
   verifyPassword,
   hashPassword,
@@ -82,9 +86,28 @@ export async function POST(req: Request) {
 
     // 6. Revoke all previously issued admin tokens immediately
     const nextTokenVersion = await bumpAuthTokenVersion("admin")
+    const newSessionJti = crypto.randomUUID()
+    const clientIp = getClientIp(req)
+    await revokeOtherAdminSessions(null, username, "password_changed")
+    await recordAdminSession({
+      jti: newSessionJti,
+      username,
+      ip: clientIp,
+      userAgent: req.headers.get("user-agent"),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+    })
+    await writeAuditLog({
+      actor: username,
+      action: "admin.password_change",
+      resourceType: "admin",
+      resourceId: username,
+      result: "success",
+      sourceIp: clientIp,
+      after: { tokenVersion: nextTokenVersion },
+    })
 
-    // 7. Re-issue fresh token with new version to keep current admin seamlessly logged in
-    const newToken = await createAdminToken(username, nextTokenVersion)
+    // 7. Re-issue fresh token with new version & session ID to keep current admin seamlessly logged in
+    const newToken = await createAdminToken(username, nextTokenVersion, newSessionJti)
     const cookieStore = await cookies()
     cookieStore.set("admin_token", newToken, {
       httpOnly: true,

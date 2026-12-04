@@ -20,6 +20,10 @@ import {
   Zap,
   Sparkles,
   ClipboardList,
+  Activity,
+  Users,
+  Shield,
+  Server,
 } from "lucide-react"
 import { NotificationBell } from "@/components/admin/NotificationBell"
 import { AdminKtvChatButton } from "@/components/admin/AdminKtvChatButton"
@@ -79,6 +83,15 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/admin/price-list", label: "Bảng giá & Menu", icon: FileSpreadsheet, matchPrefixes: ["/admin/price-list"] },
       { href: "/admin/settings", label: "Cài đặt website", icon: Settings, matchPrefixes: ["/admin/settings"] },
+    ],
+  },
+  {
+    label: "Control Center",
+    items: [
+      { href: "/admin/control-center", label: "Tổng quan hệ thống", icon: Activity },
+      { href: "/admin/control-center/visitors", label: "Quản lý truy cập", icon: Users, matchPrefixes: ["/admin/control-center/visitors"] },
+      { href: "/admin/control-center/security", label: "Trung tâm bảo mật", icon: Shield, matchPrefixes: ["/admin/control-center/security"] },
+      { href: "/admin/control-center/operations", label: "Vận hành hệ thống", icon: Server, matchPrefixes: ["/admin/control-center/operations"] },
     ],
   },
 ]
