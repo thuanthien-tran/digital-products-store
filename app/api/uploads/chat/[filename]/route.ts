@@ -1,13 +1,22 @@
 import { NextRequest, NextResponse } from "next/server"
 import fs from "fs/promises"
 import path from "path"
+import { verifyCtvRequest } from "@/lib/auth"
 
 const SAFE_CHAT_FILENAME_REGEX = /^chat-[a-f0-9-]+\.(png|jpg|jpeg|webp)$/i
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ filename: string }> }
 ) {
+  // CAPY-002: Internal KTV-Admin chat attachments require authenticated KTV or Admin session
+  if (!(await verifyCtvRequest(req))) {
+    return new NextResponse("Unauthorized", {
+      status: 401,
+      headers: { "Cache-Control": "private, no-store, max-age=0" },
+    })
+  }
+
   const { filename } = await context.params
 
   if (!filename || !SAFE_CHAT_FILENAME_REGEX.test(filename)) {
@@ -36,7 +45,7 @@ export async function GET(
         "Content-Type": contentType,
         "X-Content-Type-Options": "nosniff",
         "Content-Disposition": "inline",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store, max-age=0, must-revalidate",
       },
     })
   } catch (err: unknown) {

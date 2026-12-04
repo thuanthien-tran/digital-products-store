@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server"
 import { cookies } from "next/headers"
-import fs from "fs"
-import path from "path"
 import { prisma } from "@/lib/db"
 import {
   verifyAdminRequest,
   createAdminToken,
 } from "@/lib/auth"
+import { bumpAuthTokenVersion } from "@/lib/auth-revocation"
 import {
   verifyPassword,
   hashPassword,
@@ -39,8 +38,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Vui lòng nhập mật khẩu mới" }, { status: 400 })
     }
 
-    if (newPassword.length < 6) {
-      return NextResponse.json({ error: "Mật khẩu mới phải có tối thiểu 6 ký tự" }, { status: 400 })
+    if (newPassword.length < 8) {
+      return NextResponse.json({ error: "Mật khẩu mới phải có tối thiểu 8 ký tự" }, { status: 400 })
     }
 
     if (newPassword !== confirmPassword) {
@@ -81,24 +80,11 @@ export async function POST(req: Request) {
       create: { username, passwordHash: newHash },
     })
 
-    // 6. Update .env file if running in local environment
-    try {
-      const envPath = path.resolve(process.cwd(), ".env")
-      if (fs.existsSync(envPath)) {
-        let envContent = fs.readFileSync(envPath, "utf-8")
-        if (envContent.includes("ADMIN_PASSWORD=")) {
-          envContent = envContent
-            .replace(/ADMIN_PASSWORD="[^"]*"/, `ADMIN_PASSWORD="${newPassword}"`)
-            .replace(/ADMIN_PASSWORD=[^\r\n]*/, `ADMIN_PASSWORD="${newPassword}"`)
-          fs.writeFileSync(envPath, envContent, "utf-8")
-        }
-      }
-    } catch {
-      // Non-critical if filesystem is read-only
-    }
+    // 6. Revoke all previously issued admin tokens immediately
+    const nextTokenVersion = await bumpAuthTokenVersion("admin")
 
-    // 7. Re-issue fresh token to keep user seamlessly logged in
-    const newToken = await createAdminToken(username)
+    // 7. Re-issue fresh token with new version to keep current admin seamlessly logged in
+    const newToken = await createAdminToken(username, nextTokenVersion)
     const cookieStore = await cookies()
     cookieStore.set("admin_token", newToken, {
       httpOnly: true,

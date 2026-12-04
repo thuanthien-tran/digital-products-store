@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
+import { getClientIp } from "@/lib/rate-limit"
 
 const RATE_LIMIT_WINDOW_MS = 60_000
 const MAX_ATTEMPTS_PER_WINDOW = 15
@@ -23,10 +24,7 @@ function isRateLimited(ip: string): boolean {
  */
 export async function POST(req: NextRequest) {
   try {
-    const clientIp =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "unknown"
+    const clientIp = getClientIp(req)
 
     if (isRateLimited(clientIp)) {
       return NextResponse.json(
@@ -104,9 +102,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const redirectUrl = order.accessToken
-      ? `/order/${order.id}?token=${encodeURIComponent(order.accessToken)}`
-      : `/order/${order.id}`
+    // CAPY-005: Keep accessToken strictly in HttpOnly cookie, never expose in URL query string
+    const redirectUrl = `/order/${order.id}`
 
     const response = NextResponse.json({
       ok: true,

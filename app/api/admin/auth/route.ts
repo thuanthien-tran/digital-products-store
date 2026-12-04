@@ -5,6 +5,8 @@ import {
   createAdminToken,
   checkLoginRateLimit,
 } from "@/lib/auth"
+import { getAuthTokenVersion } from "@/lib/auth-revocation"
+import { getClientIp } from "@/lib/rate-limit"
 import {
   verifyPassword,
   hashPassword,
@@ -30,11 +32,10 @@ export async function POST(req: Request) {
       }
     }
 
-    // 2. Extract first valid client IP from x-forwarded-for
-    const xForwardedFor = req.headers.get("x-forwarded-for")
-    const clientIp = xForwardedFor ? xForwardedFor.split(",")[0].trim() : "local_admin"
+    // 2. Extract trusted client IP (cf-connecting-ip / x-real-ip / rightmost x-forwarded-for)
+    const clientIp = getClientIp(req)
 
-    if (!checkLoginRateLimit(clientIp)) {
+    if (!checkLoginRateLimit(`admin_login:${clientIp}`)) {
       return NextResponse.json(
         { error: "Quá nhiều lần đăng nhập sai. Vui lòng thử lại sau 15 phút." },
         { status: 429 }
@@ -93,7 +94,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Sai tên đăng nhập hoặc mật khẩu" }, { status: 401 })
     }
 
-    const token = await createAdminToken(authenticatedUser)
+    const tokenVersion = await getAuthTokenVersion("admin")
+    const token = await createAdminToken(authenticatedUser, tokenVersion)
     const cookieStore = await cookies()
     cookieStore.set("admin_token", token, {
       httpOnly: true,

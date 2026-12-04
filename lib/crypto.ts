@@ -55,12 +55,16 @@ export function decryptSecret(encryptedPayload: string): string {
   const iv = Buffer.from(ivHex, 'hex')
   const tag = Buffer.from(tagHex, 'hex')
 
-  // Multi-candidate key list for zero-downtime key rotation & multi-environment compatibility
+  // Multi-candidate key list: never include hardcoded dev fallback secrets in production (CAPY-007)
   const candidateSecrets = [
     process.env.ENCRYPTION_SECRET,
     process.env.JWT_SECRET,
-    'demo_jwt_secret_key_change_in_production_2024',
-    'dev_insecure_fallback_secret_only_for_local_development',
+    ...(process.env.NODE_ENV === 'production'
+      ? []
+      : [
+          'demo_jwt_secret_key_change_in_production_2024',
+          'dev_insecure_fallback_secret_only_for_local_development',
+        ]),
   ].filter(Boolean) as string[]
 
   for (const candidate of candidateSecrets) {
@@ -92,4 +96,26 @@ export function maskApiKey(apiKey: string): string {
   const prefix = trimmed.slice(0, 7)
   const maskedLength = Math.max(12, trimmed.length - 7)
   return `${prefix}${'•'.repeat(maskedLength)}`
+}
+
+const SERIAL_ENC_PREFIX = 'enc:v1:'
+
+/**
+ * Encrypts a digital product serial/credential at rest with AES-256-GCM (CAPY-009).
+ */
+export function encryptSerialContent(plaintext: string): string {
+  if (!plaintext || plaintext.startsWith(SERIAL_ENC_PREFIX)) return plaintext
+  return `${SERIAL_ENC_PREFIX}${encryptSecret(plaintext)}`
+}
+
+/**
+ * Transparently decrypts serial content. Backward-compatible with legacy plaintext rows.
+ */
+export function decryptSerialContent(stored: string): string {
+  if (!stored || !stored.startsWith(SERIAL_ENC_PREFIX)) return stored
+  try {
+    return decryptSecret(stored.slice(SERIAL_ENC_PREFIX.length))
+  } catch {
+    return stored
+  }
 }

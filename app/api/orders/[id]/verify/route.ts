@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
+import { verifyOrderAccess } from "@/lib/order-auth"
 import { reconcileOrderPayment } from "@/lib/payment-reconcile"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 
@@ -23,6 +24,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     if (!order) {
       return NextResponse.json({ error: "Không tìm thấy đơn hàng" }, { status: 404 })
+    }
+
+    // CAPY-006: Require verified order owner or admin before bypassing bank reconciliation cache
+    const access = await verifyOrderAccess(req, {
+      orderId: order.id,
+      accessToken: order.accessToken,
+    })
+    if (!access.authorized) {
+      return NextResponse.json(
+        { error: "Không có quyền kiểm tra thanh toán cho đơn hàng này." },
+        { status: 401 }
+      )
     }
 
     if (order.status === "paid") {

@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto"
 import { prisma, ensureDatabaseSchema } from "@/lib/db"
+import { timingSafeEqualStr } from "@/lib/password"
 
 export type MuseRegJobStatus =
   | "queued"
@@ -60,7 +61,8 @@ export function verifyWorkerSecret(req: Request): boolean {
     req.headers.get("x-worker-secret") ||
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
     ""
-  return headerSecret === configured
+  if (!headerSecret) return false
+  return timingSafeEqualStr(headerSecret, configured)
 }
 
 export async function getMuseWorkerStatus(): Promise<MuseWorkerStatusInfo> {

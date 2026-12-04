@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db"
+import { decryptSerialContent } from "@/lib/crypto"
 import { SerialManagerClient } from "./SerialManagerClient"
 
 export const dynamic = "force-dynamic"
@@ -42,7 +43,7 @@ export default async function SerialsAdminPage() {
         recentSerials={serials.map((s) => ({
           id: s.id,
           variantId: s.variantId,
-          content: s.content,
+          content: decryptSerialContent(s.content),
           status: s.status,
           productVariant: `${s.variant.product.name} (${s.variant.name})`,
           createdAt: s.createdAt.toISOString(),

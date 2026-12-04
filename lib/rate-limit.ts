@@ -32,12 +32,19 @@ export function checkRateLimit(
 }
 
 export function getClientIp(req: Request): string {
+  // Prefer trusted single-value proxy headers set by Cloudflare or Nginx ($remote_addr)
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim()
+  if (cfIp) return cfIp
+
+  const realIp = req.headers.get("x-real-ip")?.trim()
+  if (realIp) return realIp
+
+  // Fallback to rightmost X-Forwarded-For entry (added by our reverse proxy, harder to spoof than leftmost)
   const forwarded = req.headers.get("x-forwarded-for")
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim()
-    if (first) return first
+    const parts = forwarded.split(",").map((p) => p.trim()).filter(Boolean)
+    const last = parts[parts.length - 1]
+    if (last) return last
   }
-  const realIp = req.headers.get("x-real-ip")
-  if (realIp) return realIp.trim()
   return "127.0.0.1"
 }

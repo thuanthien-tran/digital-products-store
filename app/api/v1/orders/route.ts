@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db"
 import { generateOrderCode } from "@/lib/utils"
 import { validateEmail, validateQuantity, generateAccessToken } from "@/lib/validations"
 import { verifyVariantLiveStock } from "@/lib/provider-stock-verifier"
+import { decryptSerialContent } from "@/lib/crypto"
 
 /**
  * Constant-time comparison for API keys
@@ -122,8 +123,8 @@ export async function GET(req: Request) {
           variant: i.variant.name,
           quantity: i.quantity,
           price: i.priceCents,
-          serials: isPaid ? i.serials.map((s) => s.content) : [],
-          serial: isPaid ? i.serials.map((s) => s.content).join("\n") || null : null,
+          serials: isPaid ? i.serials.map((s) => decryptSerialContent(s.content)) : [],
+          serial: isPaid ? i.serials.map((s) => decryptSerialContent(s.content)).join("\n") || null : null,
         })),
       },
     },

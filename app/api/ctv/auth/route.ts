@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma, ensureDatabaseSchema } from "@/lib/db"
 import { createCtvToken, checkLoginRateLimit } from "@/lib/auth"
+import { getAuthTokenVersion } from "@/lib/auth-revocation"
 import { timingSafeEqualStr } from "@/lib/password"
 import { getClientIp } from "@/lib/rate-limit"
 
@@ -39,8 +40,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Mã PIN không chính xác. Vui lòng thử lại!" }, { status: 401 })
     }
 
-    // Generate 30-day token
-    const token = await createCtvToken()
+    // Generate 30-day token bound to current revocable tokenVersion
+    const ctvTokenVersion = await getAuthTokenVersion("ctv")
+    const token = await createCtvToken(ctvTokenVersion)
 
     const res = NextResponse.json({
       success: true,

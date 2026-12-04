@@ -5,6 +5,7 @@ import { cancelIfExpired, ORDER_EXPIRY_MS } from "@/lib/order-expiry"
 import { reconcileOrderPayment } from "@/lib/payment-reconcile"
 import { extractBuffDoneNote } from "@/lib/buff-stats"
 import { getMuseRegJobByOrderId } from "@/lib/muse-reg-job"
+import { decryptSerialContent } from "@/lib/crypto"
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -173,14 +174,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             id: museJob.id,
             status: museJob.status,
             step: museJob.step,
-            otpError: museJob.otpError,
-            errorMessage: museJob.errorMessage,
+            otpError: hasOrderAccess ? museJob.otpError : null,
+            errorMessage: hasOrderAccess ? museJob.errorMessage : null,
             hasBuff30B: museJob.hasBuff30B,
             updatedAt: museJob.updatedAt,
           }
         : null,
       items: currentItems.map((item) => {
-        const serialContents = item.serials.map((s) => s.content)
+        const serialContents = item.serials.map((s) => decryptSerialContent(s.content))
         // INVARIANT: Reveal serials only if order is paid AND requester is verified owner or admin
         const isPaid = currentStatus === "paid"
         const buff = item.buffFulfillment
@@ -196,10 +197,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             usedMethod: buff.usedMethod,
             tokenAmountB: buff.tokenAmountB,
             completedB: buff.completedB,
-            providerOrderCode: buff.providerOrderCode,
+            providerOrderCode: hasOrderAccess ? buff.providerOrderCode : null,
             inviteCode: hasOrderAccess ? buff.inviteCode : `${buff.inviteCode.slice(0, 2)}***`,
-            errorMessage: buff.errorMessage,
-            buffNote: extractBuffDoneNote(order.note),
+            errorMessage: hasOrderAccess ? buff.errorMessage : null,
+            buffNote: hasOrderAccess ? extractBuffDoneNote(order.note) : null,
           } : null,
           serials: isPaid && hasOrderAccess ? serialContents : [],
           serial: isPaid && hasOrderAccess ? serialContents.join("\n") || null : null,

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/db"
 import { verifyAdminRequest } from "@/lib/auth"
+import { encryptSerialContent, decryptSerialContent } from "@/lib/crypto"
 
 export async function POST(req: Request) {
   try {
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
       where: { variantId },
       select: { content: true },
     })
-    const seen = new Set(existingRows.map((r) => r.content.trim().toLowerCase()))
+    const seen = new Set(existingRows.map((r) => decryptSerialContent(r.content).trim().toLowerCase()))
 
     const uniqueNew: string[] = []
     let duplicateCount = 0
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
       await prisma.serial.createMany({
         data: uniqueNew.map((content) => ({
           variantId,
-          content,
+          content: encryptSerialContent(content),
           status: "available",
         })),
       })

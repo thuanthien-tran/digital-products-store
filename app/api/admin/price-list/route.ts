@@ -243,6 +243,11 @@ export async function POST(req: Request) {
       updateData.ctvAccessEnabled = ctvAccessEnabled
     }
 
+    const prevSettings = await prisma.siteSettings.findUnique({
+      where: { id: "default" },
+      select: { ctvPin: true, ctvAccessEnabled: true },
+    })
+
     const settings = await prisma.siteSettings.upsert({
       where: { id: "default" },
       create: {
@@ -252,6 +257,17 @@ export async function POST(req: Request) {
       },
       update: updateData,
     })
+
+    // CAPY-001: Revoke all active 30-day CTV sessions if PIN changed or CTV access disabled
+    const pinChanged =
+      typeof updateData.ctvPin === "string" &&
+      prevSettings?.ctvPin &&
+      updateData.ctvPin !== prevSettings.ctvPin
+    const accessDisabled = updateData.ctvAccessEnabled === false
+    if (pinChanged || accessDisabled) {
+      const { bumpAuthTokenVersion } = await import("@/lib/auth-revocation")
+      await bumpAuthTokenVersion("ctv")
+    }
 
     return NextResponse.json({
       success: true,

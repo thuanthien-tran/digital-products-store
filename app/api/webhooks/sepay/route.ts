@@ -154,12 +154,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, message: "Số tiền chuyển khoản không hợp lệ" }, { status: 400 })
     }
 
-    // 5. Account number verification if configured
+    // 5. Account number verification if configured (CAPY-004: strict reject on mismatch)
     const configuredAccount = process.env.BANK_ACCOUNT_NUMBER
     if (configuredAccount && accountNumber) {
       if (!isMatchingAccount(accountNumber, configuredAccount)) {
-        console.warn(`[SePay Webhook] Account mismatch: received ${accountNumber}, configured ${configuredAccount}`)
-        // We log warning, but do not drop if order code is valid and verified
+        console.warn(`[SePay Webhook] Rejected account mismatch: received ${accountNumber}, configured ${configuredAccount}`)
+        return NextResponse.json(
+          { success: false, ignored: true, reason: "account_mismatch" },
+          { status: 200 }
+        )
       }
     }
 
