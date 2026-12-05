@@ -504,3 +504,26 @@ model PaymentGatewayConfig {
   requireAuthPass          Int      @default(1)
   updatedAt                DateTime @default(now())
 }
+
+model SystemAnnouncement {
+  id          String    @id @default(cuid())
+  title       String
+  content     String
+  displayType String    @default("popup") // "popup" | "topbar"
+  preset      String    @default("hot")   // "hot" | "update" | "warning" | "info"
+  badgeText   String?
+  ctaLabel    String?
+  ctaUrl      String?
+  couponCode  String?
+  frequency   String    @default("once")  // "once" | "daily" | "always"
+  priority    Int       @default(10)
+  isActive    Boolean   @default(true)
+  startAt     DateTime?
+  endAt       DateTime?
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isActive, displayType, priority])
+  @@index([startAt, endAt])
+}
